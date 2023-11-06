@@ -79,7 +79,7 @@ void LSLNS_solver::solve() {
   }
   for (int i = 0; i < opt_epochs; i++) {
     local_search();
-    large_neighbourhood_search();
+    // large_neighbourhood_search();
   }
 }
 
@@ -119,10 +119,10 @@ int LSLNS_solver::print_soln_stats() {
   }
   std::vector<lbool> external_model = theWcnf->rewriteModelToInput(best_model);
   int nfalseSofts;
-  auto w = theWcnf->checkModelFinal(best_model, nfalseSofts);
+  auto w = theWcnf->checkModel(best_model, nfalseSofts);
   cout << "o " << wt_fmt(w) << '\n';
   if (params.printSoln) {
-    if (params.printNewFormat) {
+    if (params.printOldFormat) {
       std::string vline(external_model.size() + 2, ' ');
       vline[0] = 'v', vline[1] = ' ';
       for (size_t i = 0; i < external_model.size(); i++)

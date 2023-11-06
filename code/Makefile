@@ -10,8 +10,10 @@ all: r rlns
 ## Configurable options ###########################################################################
 
 ## Cplex library location (configure these variables)
-LINUX_CPLEXLIBDIR   ?= /w/63/fbacchus/CPLEX_Studio201/cplex/lib/x86-64_linux/static_pic
-LINUX_CPLEXINCDIR   ?= /w/63/fbacchus/CPLEX_Studio201/cplex/include
+#LINUX_CPLEXLIBDIR   ?= /w/63/fbacchus/CPLEX_Studio201/cplex/lib/x86-64_linux/static_pic
+#LINUX_CPLEXINCDIR   ?= /w/63/fbacchus/CPLEX_Studio201/cplex/include
+LINUX_CPLEXLIBDIR   ?= /opt/ibm/ILOG/CPLEX_Studio2211/cplex/lib/x86-64_linux/static_pic
+LINUX_CPLEXINCDIR   ?= /opt/ibm/ILOG/CPLEX_Studio2211/cplex/include
 
 ## Cplex libary on mac vm
 LINUXVM_CPLEXLIBDIR   ?= /home/fbacchus/CPLEX_Studio201/cplex/lib/x86-64_linux/static_pic
@@ -63,7 +65,7 @@ MAXHSLNS   = maxhs_lns#      Name of Maxhs large neighbour search incomplete sol
 #-DIL_STD is a IBM/CPLEX issue
 
 MAXHS_CXXFLAGS = -DIL_STD -I. -I$(CPLEXINCDIR)
-MAXHS_CXXFLAGS += -Wall -Wno-parentheses -Wextra -Wno-deprecated
+MAXHS_CXXFLAGS += -Wno-parentheses -Wextra -Wno-deprecated
 MAXHS_CXXFLAGS += -std=c++17
 
 MAXHS_LDFLAGS  = -Wall -lz -L$(CPLEXLIBDIR) -lcplex -lpthread -ldl -flto

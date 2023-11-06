@@ -45,8 +45,9 @@ using std::string;
 namespace Minisat = Glucose;
 #endif
 using namespace Minisat;
+using namespace MaxHS;
 
-static MaxHS::LSLNS_solver* thesolver{};
+static LSLNS_solver* thesolver{};
 
 static void SIGINT_exit([[maybe_unused]] int signum) {
   if (thesolver) thesolver->print_soln_stats();
@@ -75,16 +76,9 @@ int main(int argc, char** argv) {
                          Options::Unsigned_No_Limit);
   Option<rlim_t> opt_mem_lim(maxhs_lns_cat, "mem-lim",
                          "Limit on memory usage in megabytes.\n", INT32_MAX,
-                         IntRange(0, INT32_MAX));
-  BoolOption opt_version(maxhs_lns_cat, "version", "Print version number and exit",
-                     false);
+                         INT32_MAX);
 
-  if(!Options:parse_options(argc, argv) return 1;
-  if (opt_version) {
-    cout << "maxhs_lns " << majorVer << "." << minorVer << "." << update
-         << "\n";
-    return (0);
-  }
+  if(!Options::parse_options(argc, argv)) return 1;
   cout << "c maxhs_lns " << majorVer << "." << minorVer << "." << update
        << "\n";
   cout << "c Instance: " << argv[argc - 1] << "\n";
@@ -136,7 +130,6 @@ int main(int argc, char** argv) {
   int ret_val{};
   try {
     Wcnf theFormula{};
-    if (!theFormula.inputDimacs(argv[1])) return 1;
     MaxHS::LSLNS_solver S(&theFormula);
     thesolver = &S;
     thesolver->solve();
