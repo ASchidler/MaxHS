@@ -188,7 +188,7 @@ void Wcnf::parse_p_line(const string& ln) {
 
 Weight Wcnf::get_wt(const char*& cur_pos, const string& ln) {
   if (isWcnf) {
-    double wt;
+    long double wt;
     parse_num(ln, cur_pos, wt);
     return wt;
   } else
@@ -218,6 +218,7 @@ void Wcnf::parse_clause(const string& ln) {
     } else {
       Weight wt;
       wt = get_wt(cur_pos, ln);
+      // cout << wt_fmt(wt) << "\n";
       get_file_lits(input_cls, cur_pos, ln);
       add_file_soft_clause(input_cls, wt);
     }
@@ -836,16 +837,21 @@ void Wcnf::rm_subsumed_softs() {
   if (!hard_cls.empty() && !softs_are_all_units) {
     OneWatch occur{hard_cls};
     vector<uint8_t> marks(nVars() * 2, false);
+
     // subroutines
     auto chk_watch = [&](const Watch& w) -> std::pair<bool, Lit> {
       // check hard clause in watch to see if it subsumes or self-subsumes
       // soft clause s = soft_cls[sc]. Note that w is on watch list of s
       // so the first literal of the hard clause it points is contained in s.
+      // cout << "chk_watch: whats w: " << w << std::endl;
       Lit sub_idx = lit_Undef;
       if (!marks[toInt(w.blocker)] && !marks[toInt(~w.blocker)])
         return {false, lit_Undef};
+      // cout << "chk_watch: w.cls_idx: " << w.cls_idx << "  hard_cls[w.cls_idx].size(): " << hard_cls[w.cls_idx].size() << std::endl;
+
       for (size_t i{}; i < hard_cls[w.cls_idx].size(); ++i) {
         Lit x = hard_cls[w.cls_idx][i];
+        // cout << "chk_watch: x: " << x << std::endl;
         if (marks[toInt(x)])
           continue;
         else if (marks[toInt(~x)]) {
@@ -870,7 +876,10 @@ void Wcnf::rm_subsumed_softs() {
         // watch list sorted by clause size, no need to check hard clauses
         // that are too large to be subsets
         if (w.cls_size > sz) return {false, lit_Undef};
+        // cout << "chk_lit: w: " << w << std::endl;
         auto [subsumed, self_subsumed] = chk_watch(w);
+        // cout << "chk_lit: subsumed = " << subsumed << ", self_subsumed = "
+        //      << self_subsumed << std::endl;
         if (subsumed && self_subsumed == lit_Undef)
           return {subsumed, self_subsumed};
         if (sub_idx == lit_Undef && subsumed && self_subsumed != lit_Undef)
@@ -891,13 +900,21 @@ void Wcnf::rm_subsumed_softs() {
       auto cls = soft_cls[sc];
       Lit sub_idx = lit_Undef;
       for (auto x : cls) {
+        sub_idx = lit_Undef;
+        // cout << "chk_subsumed start for loop: sub_idx: " << sub_idx << std::endl;
+        // cout << "chk_subsumed: x: " << x << std::endl;
         auto [subsumed, self_subsumed] = chk_lit(cls.size(), x);
+        // cout << "chk_subsumed: subsumed: " << subsumed << std::endl;
+        // cout << "chk_subsumed: self_subsumed: " << self_subsumed << std::endl;
         if (subsumed && self_subsumed == lit_Undef) {
           return {subsumed, self_subsumed};
         }
-        if (sub_idx == lit_Undef && subsumed && self_subsumed != lit_Undef)
+        if (sub_idx == lit_Undef && subsumed && self_subsumed != lit_Undef) {
           sub_idx = self_subsumed;
+          // cout << "chk_subsumed: if clause true: " << sub_idx << std::endl;
+        }
       }
+      // cout << "chk_subsumed: sub_idx: " << sub_idx << std::endl;
       if (sub_idx != lit_Undef) return {true, sub_idx};
       for (auto x : cls) {
         auto [subsumed, self_subsumed] = chk_lit(cls.size(), ~x);
@@ -911,8 +928,21 @@ void Wcnf::rm_subsumed_softs() {
     for (size_t i{0}; i < sft_cdata.size(); ++i) {
       if (sft_cdata[i].w == 0) continue;
       auto sc = sft_cdata[i].index;
-      for (auto x : soft_cls[sc]) marks[toInt(x)] = true;
+      for (auto x : soft_cls[sc]) {
+        marks[toInt(x)] = true;
+        // cout << toInt(x) << std::endl;
+      }
+      // cout << "set marks to true: " << std::endl;
+      // for (auto x : marks) {
+      //   cout << toInt(x) << ", ";
+      // }
+      // cout << std::endl;
       auto [subsumed, self_subsumed] = chk_subsumed(sc);
+      // cout << "subsumed = " << subsumed << ", self_subsumed = "
+      //      << self_subsumed << std::endl;
+      // cout << "soft_cls[" << sc << "] = [";
+      // for (auto z : soft_cls[sc]) cout << z << " ";
+      // cout << "]\n";
       if (subsumed && self_subsumed == lit_Undef) {
         ++nsubsumed;
         sft_cdata[i].w = 0;
@@ -928,7 +958,17 @@ void Wcnf::rm_subsumed_softs() {
         }
         soft_cls[sc].shrink(1);
       }
-      for (auto x : soft_cls[sc]) marks[toInt(x)] = false;
+        // cout << "after soft_cls[" << sc << "] = [";
+      // for (auto z : soft_cls[sc]) cout << z << " ";
+      // cout << "]\n";
+      for (auto x : soft_cls[sc]) {
+        marks[toInt(x)] = false;
+      }
+      // cout << "set marks to 0: " << std::endl;
+      // for (auto x : marks) {
+      //   cout << toInt(x) << ", ";
+      // }
+      // cout << std::endl;
     }
 
     log(1, "c WCNF: subsumed ", nsubsumed, " soft clauses with the hards\n");
@@ -1950,7 +1990,11 @@ void Wcnf::computeWtInfo() {
   wt_max = wts.back();
 
   wt_mean = wt_var = 0;
-  for (auto x : wts) wt_mean += x;
+  for (auto x : wts) {
+    wt_mean += x;
+    // cout << "NextWeight: " << wt_fmt(x) << std::endl;
+  }
+  // cout << "sum of weights: " << wt_fmt(wt_mean) << std::endl;
   total_cls_wt = wt_mean;
 
   wt_mean /= wts.size();

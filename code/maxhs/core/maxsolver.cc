@@ -111,6 +111,14 @@ bool MaxSolver::check_termination() {
 bool MaxSolver::check_termination(const std::string& location) {
   if (fabs(UB() - LB()) <= absGap) {
     optFound("c Solved by " + location + ".");
+    cout << "theWcnf->totalClsWt(): " << theWcnf->totalClsWt() << "\n";
+    cout << "sat_wt: " << sat_wt << "\n";
+    cout << "theWcnf->totalWt(): " << theWcnf->totalWt() << "\n";
+    cout << "theWcnf->nSofts(): " << theWcnf->nSofts() << "\n";
+    cout << "baseCost(): " << theWcnf->baseCost() << "\n";
+    cout << "theWcnf->n_non_unit_softs(): " << theWcnf->n_non_unit_softs() << "\n";
+    cout << "theWcnf->totalClsWt(): " << theWcnf->totalClsWt() << "\n";
+    theWcnf->printDimacs();
     return true;
   }
   if (LB() > UB() + absGap) {
@@ -555,9 +563,15 @@ void MaxSolver::disjointPhase(double time_limit) {
     if (params.verbosity > 1) {
       cout << "c Disjoint Conflict size = " << conflict.size() << "\n";
       if (params.verbosity > 2) cout << "c conflict = " << conflict << "\n";
+      cout << "c assumption = " << assumps << "\n";
     }
     // Must remove assumptions now that we are adding forced negated bvars
     assumps.update(conflict, true);
+    if (params.verbosity > 1) {
+      cout << "c Disjoint Conflict size = " << conflict.size() << "\n";
+      if (params.verbosity > 2) cout << "c conflict = " << conflict << "\n";
+      cout << "c assumption = " << assumps << "\n";
+    }
     len += conflict.size();
     Weight min_wt{std::numeric_limits<Weight>::max()};
     for (auto b : conflict)
@@ -2084,6 +2098,8 @@ void MaxSolver::optFound(const std::string& reason) {
   // preformed by WCNF are cost preserving. Otherwise we should
   // convert the UBmodel to the input file model and take its cost.
   Weight solCost = UB() + theWcnf->baseCost();
+  // cout << "UB(): " << UB() << "\n";
+  // cout << "theWcnf->baseCost(): " << theWcnf->baseCost() << "\n";
   cout << "o " << wt_fmt(solCost) << "\n";
   cout << "s OPTIMUM FOUND\n";
   solved = true;
