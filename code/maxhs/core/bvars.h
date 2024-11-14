@@ -215,8 +215,18 @@ class Bvars {
 
   Weight wt(Lit l) const {
     assert(isBvar(l));
+      // bool isCore(Lit l) const { return isBvar(l) && (sign(l) != coreIsPos(l)); }
+    // cout << "l = " << l << " isBVar() = " << isBvar(l) << " sign = "
+        //  << sign(l) << " coreIsPos = " << coreIsPos(l) << "\n";
     return isCore(l) ? theWcnf->getWt(clsIndex(l)) : 0;
   }
+  // Edgar changes start.
+  // If we are sure that the literal is a core literal, we can use this function
+  Weight wt_core(Lit l) const {
+    assert(isBvar(l));
+    return theWcnf->getWt(clsIndex(l));
+  }
+  // Edgar changes end.
   int clsSize(Var v) const {
     assert(isBvar(v));
     return theWcnf->softSize(clsIndex(v));

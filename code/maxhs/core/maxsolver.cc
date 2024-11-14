@@ -111,14 +111,14 @@ bool MaxSolver::check_termination() {
 bool MaxSolver::check_termination(const std::string& location) {
   if (fabs(UB() - LB()) <= absGap) {
     optFound("c Solved by " + location + ".");
-    cout << "theWcnf->totalClsWt(): " << theWcnf->totalClsWt() << "\n";
-    cout << "sat_wt: " << sat_wt << "\n";
-    cout << "theWcnf->totalWt(): " << theWcnf->totalWt() << "\n";
-    cout << "theWcnf->nSofts(): " << theWcnf->nSofts() << "\n";
-    cout << "baseCost(): " << theWcnf->baseCost() << "\n";
-    cout << "theWcnf->n_non_unit_softs(): " << theWcnf->n_non_unit_softs() << "\n";
-    cout << "theWcnf->totalClsWt(): " << theWcnf->totalClsWt() << "\n";
-    theWcnf->printDimacs();
+    // cout << "theWcnf->totalClsWt(): " << theWcnf->totalClsWt() << "\n";
+    // cout << "sat_wt: " << sat_wt << "\n";
+    // cout << "theWcnf->totalWt(): " << theWcnf->totalWt() << "\n";
+    // cout << "theWcnf->nSofts(): " << theWcnf->nSofts() << "\n";
+    // cout << "baseCost(): " << theWcnf->baseCost() << "\n";
+    // cout << "theWcnf->n_non_unit_softs(): " << theWcnf->n_non_unit_softs() << "\n";
+    // cout << "theWcnf->totalClsWt(): " << theWcnf->totalClsWt() << "\n";
+    // theWcnf->printDimacs();
     return true;
   }
   if (LB() > UB() + absGap) {
@@ -362,7 +362,24 @@ bool MaxSolver::solve_unwt_lsu() {
     log(1, "c solve_unwt_lsu called with fewer than 2 lits\n");
     return false;  // let regular processing handle this case
   } else {
-    auto unit_wt = bvars.wt(core_lits[0]);
+    // Edgar changes:
+    // auto unit_wt = bvars.wt(core_lits[0]);
+    auto unit_wt = bvars.wt_core(core_lits[0]);
+    // vbars.wt(core_lits[0]) is returning 0. Because for
+    // // some reason core_lits[0] is not considered a core lit.
+    if (unit_wt == 0) {
+      log(1, "c ERROR: Unit weight is zero\n");
+      for (auto lit : core_lits) {
+        unit_wt = bvars.wt(lit);
+        if (unit_wt != 0)
+          break;
+      }
+      if (unit_wt == 0) {
+        log(1, "c ERROR: All weights are zero\n");
+        return false;
+      }
+    }
+    // Edgar changes end
     SumManager sumMng{bvars, this, muser, satsolver};
     SortNet sn{sumMng, core_lits, unit_wt};
     auto oLits = sn.getOutputs();
@@ -563,15 +580,15 @@ void MaxSolver::disjointPhase(double time_limit) {
     if (params.verbosity > 1) {
       cout << "c Disjoint Conflict size = " << conflict.size() << "\n";
       if (params.verbosity > 2) cout << "c conflict = " << conflict << "\n";
-      cout << "c assumption = " << assumps << "\n";
+      // cout << "c assumption = " << assumps << "\n";
     }
     // Must remove assumptions now that we are adding forced negated bvars
     assumps.update(conflict, true);
-    if (params.verbosity > 1) {
-      cout << "c Disjoint Conflict size = " << conflict.size() << "\n";
-      if (params.verbosity > 2) cout << "c conflict = " << conflict << "\n";
-      cout << "c assumption = " << assumps << "\n";
-    }
+    // if (params.verbosity > 1) {
+    //   cout << "c Disjoint Conflict size = " << conflict.size() << "\n";
+    //   if (params.verbosity > 2) cout << "c conflict = " << conflict << "\n";
+    //   cout << "c assumption = " << assumps << "\n";
+    // }
     len += conflict.size();
     Weight min_wt{std::numeric_limits<Weight>::max()};
     for (auto b : conflict)
