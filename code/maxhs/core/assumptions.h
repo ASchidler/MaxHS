@@ -36,7 +36,7 @@ class Bvars;
 class SumManager;
 
 namespace MaxHS_Iface {
-class Cplex;
+class Optimizer;
 class SatSolver;
 }  // namespace MaxHS_Iface
 

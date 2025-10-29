@@ -1,3 +1,16 @@
+This is an updated version of the original MaxHS solver (https://github.com/fbacchus/MaxHS) developed by Jessica Davies, Fahiem Bacchus, and Randy Hickey.
+This update is developed and maintained by Edgar Justus, Mathias Fleury, Tobias Paxian, and Andre Schidler.
+
+Compared to the original version, we have:
+- Fixed several bugs using fuzzing.
+- Updated the used SAT solver to cadical 2.1.3 (an update to 2.2 is WIP).
+- Implemented the possibility of switching between different MIP solvers. Implementations for CPLEX, SCIP, and SCIP in exact mode exist.
+
+Known Issues:
+- The used version of MaxPre contains bugs, we are working on implementing MaxPre 2.
+- The preprocessing when disabling MaxPre has more severe bugs. This is known, but we do not plan to fix it.
+
+================================================================================
 MaxHS---a maxsat solver expoiting a hybrid approach between SAT and
 MIPS. The code uses minisat as the SAT solver and CPLEX from IBM as
 the MIPS solver. The Makefile setup is a modification of the minisat

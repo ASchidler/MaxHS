@@ -9,7 +9,11 @@
 all: r rlns
 
 ## Configurable options ###########################################################################
+with_cplex = 'false'
+with_scip = 'false'
+with_scip_exact = 'true'
 
+ifeq ($(with_cplex),'true')
 ## Cplex library location (configure these variables)
 #LINUX_CPLEXLIBDIR   ?= /w/63/fbacchus/CPLEX_Studio201/cplex/lib/x86-64_linux/static_pic
 #LINUX_CPLEXINCDIR   ?= /w/63/fbacchus/CPLEX_Studio201/cplex/include
@@ -25,20 +29,18 @@ LINUXVM_CPLEXINCDIR   ?= /home/fbacchus/CPLEX_Studio201/cplex/include
 #DARWIN_CPLEXINCDIR   ?= /Users/fbacchus/Applications/IBM/ILOG/CPLEX_Studio1210/cplex/include
 DARWIN_CPLEXLIBDIR   ?= /Users/fbacchus/Applications/IBM/ILOG/CPLEX_Studio201/cplex/lib/x86-64_osx/static_pic/
 DARWIN_CPLEXINCDIR   ?= /Users/fbacchus/Applications/IBM/ILOG/CPLEX_Studio201/cplex/include
+endif
 
+ifneq (,$(filter 'true',$(with_scip) $(with_scip_exact)))
+# Include Scip library location. A Installation Guide for SCIP can be found at https://github.com/scipopt/scip/blob/master/INSTALL.md
+SCIP_INCLUDE = /usr/local/include/scip
+SCIP_LIB = /usr/local/lib
 
-ifeq "$(shell uname)" "Linux"
-CPLEXLIBDIR   =$(LINUX_CPLEXLIBDIR)
-CPLEXINCDIR   =$(LINUX_CPLEXINCDIR)
+# Include MP library location. A Installation Guide for MP can be found at https://mp.ampl.com/intro.html
+MP_LIB = /home/edgar/Documents/mp/build/lib
+# It doesn't matter if MP is installed with errors, important is that the library is created.
 endif
-ifeq "$(shell uname)" "Darwin"
-CPLEXLIBDIR   =$(DARWIN_CPLEXLIBDIR)
-CPLEXINCDIR   =$(DARWIN_CPLEXINCDIR)
-endif
-ifeq "$(shell hostname)" "ubuntu-vm"
-CPLEXLIBDIR   =$(LINUXVM_CPLEXLIBDIR)
-CPLEXINCDIR   =$(LINUXVM_CPLEXINCDIR)
-endif
+
 
 # Directory to store object files, libraries, executables, and dependencies:
 BUILD_DIR      ?= build
@@ -56,7 +58,9 @@ MAXHS_PRF    ?= -O3 -DNDEBUG
 
 
 ifneq "$(CXX)" "clang++"
+ifneq ($(with_scip_exact),'true')
 MAXHS_REL    += -flto 
+endif
 endif
 # Target file names
 MAXHS      = maxhs#          Name of Maxhs main executable.
@@ -64,12 +68,51 @@ MAXHS_SLIB = lib$(MAXHS).a#  Name of Maxhs static library.
 MAXHSLNS   = maxhs_lns#      Name of Maxhs large neighbour search incomplete solver
 
 #-DIL_STD is a IBM/CPLEX issue
+MAXHS_CXXFLAGS += -DIL_STD -I.
 
-MAXHS_CXXFLAGS = -DIL_STD -I. -I$(CPLEXINCDIR)
+MAXHS_LDFLAGS = -Wall -lz
+
+ifeq ($(with_cplex),'true')
+MAXHS_CXXFLAGS += -DWITH_CPLEX
+ifeq "$(shell uname)" "Linux"
+CPLEXLIBDIR   =$(LINUX_CPLEXLIBDIR)
+CPLEXINCDIR   =$(LINUX_CPLEXINCDIR)
+endif
+ifeq "$(shell uname)" "Darwin"
+CPLEXLIBDIR   =$(DARWIN_CPLEXLIBDIR)
+CPLEXINCDIR   =$(DARWIN_CPLEXINCDIR)
+endif
+ifeq "$(shell hostname)" "ubuntu-vm"
+CPLEXLIBDIR   =$(LINUXVM_CPLEXLIBDIR)
+CPLEXINCDIR   =$(LINUXVM_CPLEXINCDIR)
+endif
+MAXHS_CXXFLAGS += -I$(CPLEXINCDIR)
+MAXHS_LDFLAGS  += -L$(CPLEXLIBDIR) -lcplex -lpthread -ldl -flto
+endif
+
+ifeq ($(with_scip),'true')
+MAXHS_CXXFLAGS += -DWITH_SCIP
+MAXHS_CXXFLAGS += -I$(SCIP_INCLUDE)
+
+MAXHS_LDFLAGS += -L$(SCIP_LIB) -lscipopt -L$(MP_LIB) -lmp -Wl,-rpath,
+MAXHS_LDFLAGS += -lgmp -lreadline -ltermcap 
+MAXHS_LDFLAGS += -flto
+endif
+
+
+ifeq ($(with_scip_exact),'true')
+MAXHS_CXXFLAGS += -DWITH_SCIP_EXACT
+MAXHS_CXXFLAGS += -I$(SCIP_INCLUDE)
+
+MAXHS_LDFLAGS += -L$(SCIP_LIB) -lscip -lobjscip -L$(MP_LIB) -lmp -lmpfr
+MAXHS_LDFLAGS += -lgmp -lreadline -ltermcap -lpthread -ldl -lm -lstdc++ 
+endif
+
+# MAXHS_CXXFLAGS += -DIL_STD -I. -I$(CPLEXINCDIR) -I$(SCIP_INCLUDE)
 MAXHS_CXXFLAGS += -Wno-parentheses -Wextra -Wno-deprecated
 MAXHS_CXXFLAGS += -std=c++17
 
-MAXHS_LDFLAGS  = -Wall -lz -L$(CPLEXLIBDIR) -lcplex -lpthread -ldl -flto
+# MAXHS_LDFLAGS  = -Wall -lz -lpthread -ldl -flto
 
 ECHO=@echo
 
@@ -86,6 +129,21 @@ MAXPRE_SRCS = $(wildcard maxpre/src/*.cpp)
 
 ALL_SRCS += $(SATSOLVER_SRCS)
 ALL_SRCS += $(MAXPRE_SRCS)
+
+# If CPLEX is disabled, drop its file from ALL_SRCS
+ifneq ($(with_cplex),'true')
+  ALL_SRCS := $(filter-out maxhs/ifaces/cplex.cc,$(ALL_SRCS))
+endif
+
+# If SCIP is disabled, drop its file from ALL_SRCS
+ifneq ($(with_scip),'true')
+  ALL_SRCS := $(filter-out maxhs/ifaces/scip.cc,$(ALL_SRCS))
+endif
+
+# If SCIP exact is disabled, drop its file from ALL_SRCS
+ifneq ($(with_scip_exact),'true')
+  ALL_SRCS := $(filter-out maxhs/ifaces/scip_exact.cc,$(ALL_SRCS))
+endif
 
 #accomodate cadical .cpp files
 TMP = $(ALL_SRCS:.cpp=.cc)
@@ -118,14 +176,21 @@ $(BUILD_DIR)/profile/%.o:			MAXHS_CXXFLAGS +=$(MAXHS_PRF) -pg
 ## Build-type Link-flags:
 $(BUILD_DIR)/profile/bin/$(MAXHS):		MAXHS_LDFLAGS += -pg
 ifeq "$(shell uname)" "Linux"
+ifeq ($(with_scip_exact),'true')
+$(BUILD_DIR)/release/bin/$(MAXHS):		MAXHS_LDFLAGS += -z muldefs
+else
 $(BUILD_DIR)/release/bin/$(MAXHS):		MAXHS_LDFLAGS += --static -z muldefs
-#$(BUILD_DIR)/release/bin/$(MAXHS):		MAXHS_LDFLAGS += -z muldefs
+endif
 endif
 $(BUILD_DIR)/release/bin/$(MAXHS):		MAXHS_LDFLAGS += $(MAXHS_RELSYM)
 
 $(BUILD_DIR)/profile/bin/$(MAXHSLNS):		MAXHS_LDFLAGS += -pg
 ifeq "$(shell uname)" "Linux"
+ifeq ($(with_scip_exact),'true')
+$(BUILD_DIR)/release/bin/$(MAXHSLNS):		MAXHS_LDFLAGS += -z muldefs
+else
 $(BUILD_DIR)/release/bin/$(MAXHSLNS):		MAXHS_LDFLAGS += --static -z muldefs
+endif
 endif
 $(BUILD_DIR)/release/bin/$(MAXHSLNS):		MAXHS_LDFLAGS += $(MAXHS_RELSYM)
 
@@ -179,10 +244,10 @@ $(BUILD_DIR)/release/bin/$(MAXHS) $(BUILD_DIR)/debug/bin/$(MAXHS) $(BUILD_DIR)/p
 	$(VERB) mkdir -p $(dir $@)
 	$(VERB) $(CXX) $^ $(MAXHS_LDFLAGS) $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/release/bin/$(MAXHSLNS) $(BUILD_DIR)/debug/bin/$(MAXHSLNS) $(BUILD_DIR)/profile/bin/$(MAXHSLNS):
-	$(ECHO) Linking Binary: $@
-	$(VERB) mkdir -p $(dir $@)
-	$(VERB) $(CXX) $^ $(MAXHS_LDFLAGS) $(LDFLAGS) -o $@
+# $(BUILD_DIR)/release/bin/$(MAXHSLNS) $(BUILD_DIR)/debug/bin/$(MAXHSLNS) $(BUILD_DIR)/profile/bin/$(MAXHSLNS):
+# 	$(ECHO) Linking Binary: $@
+# 	$(VERB) mkdir -p $(dir $@)
+# 	$(VERB) $(CXX) $^ $(MAXHS_LDFLAGS) $(LDFLAGS) -o $@
 
 ## Static Library rule
 %/lib/$(MAXHS_SLIB):
@@ -191,7 +256,7 @@ $(BUILD_DIR)/release/bin/$(MAXHSLNS) $(BUILD_DIR)/debug/bin/$(MAXHSLNS) $(BUILD_
 	$(VERB) $(AR) -rcs $@ $^
 
 run: $(BUILD_DIR)/release/bin/$(MAXHS)
-	@$(BUILD_DIR)/release/bin/$(MAXHS) ../../wcnfs/UWrMaxSat-SCIP_50_red-3494417798159495887.wcnf
+	@$(BUILD_DIR)/release/bin/$(MAXHS) example.wcnf
 
 clean:
 	rm -f $(foreach t, release debug profile, $(foreach o, $(ALL_OBJS), $(BUILD_DIR)/$t/$o)) \

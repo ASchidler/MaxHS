@@ -99,10 +99,9 @@ bool Wcnf::inputDimacs(const std::string input_name,
   is_hitting_set = test_if_input_is_hitting_set();
   if (is_hitting_set) log(1, "c WCNF instance is hitting set\n");
 
-  if (!is_hitting_set && params.use_maxpre &&
+  if (params.use_maxpre &&
       (file_hards.total_size() + file_softs.total_size() <=
-       256 * 1024 * 1024) &&
-      file_softs.size() >= 5000)
+       256 * 1024 * 1024))
     try_maxpre();
   if (!using_maxpre) use_orig_instance();
 
@@ -126,7 +125,8 @@ bool Wcnf::inputDimacs(const std::string input_name,
   if (preprocess) {
     simplify();
     if (params.verbosity > 0) printSimpStats();
-  }
+  } else 
+    remapVars();
   input_time = Minisat::cpuTime() - start_time;
   return true;
 }
@@ -196,7 +196,7 @@ Weight Wcnf::get_wt(const char*& cur_pos, const string& ln) {
 }
 
 void Wcnf::get_file_lits(vector<int>& lits, const char*& cur_pos,
-                         const string& ln) {
+             const string& ln) {
   int64_t lit;
   lits.clear();
   while (true) {
@@ -205,8 +205,9 @@ void Wcnf::get_file_lits(vector<int>& lits, const char*& cur_pos,
       break;
     else
       lits.push_back(lit);
-  }
+    }
 }
+
 
 void Wcnf::parse_clause(const string& ln) {
   auto cur_pos = ln.c_str();
@@ -385,7 +386,8 @@ void Wcnf::try_maxpre() {
   log(1, "c MAXPRE returns ", ns,
       " soft clauses. Original #soft = ", file_softs.size(), " and ", nh,
       " hard clauses. Original #hards = ", file_hards.size(), '\n');
-  if (ns < file_softs.size() * .95) {
+  // if (ns < file_softs.size() * .95) {
+  if (true) {
     log(1, "c using MAXPRE transformed formula\n");
     using_maxpre = true;
     vector<Lit> cls;
@@ -575,7 +577,8 @@ void Wcnf::simpleHarden() {
 }
 
 void Wcnf::subEqsAndUnits() {
-  if (unsat || !nHards()) return;
+  // if (unsat || !nHards()) return;
+  if (unsat) return;
   // use cadical sat solver to find units and equalities. Use these to
   // reduce the formula.
 
@@ -740,6 +743,7 @@ MaxHS::Packed_vecs<Lit> Wcnf::reduce_by_eqs_and_units(
   size_t j = 0;
   for (size_t i = 0; i < clauses.size(); i++) {
     vector<Lit> cls{clauses.getVec(i)};
+    std::sort(cls.begin(), cls.end());
     if (sat_solver->reduce_clause_by_eqs_and_fixed_values(cls) &&
         rm_dups_and_check_tautology(cls)) {
       if (cls.empty()) {
@@ -901,8 +905,6 @@ void Wcnf::rm_subsumed_softs() {
       Lit sub_idx = lit_Undef;
       for (auto x : cls) {
         sub_idx = lit_Undef;
-        // cout << "chk_subsumed start for loop: sub_idx: " << sub_idx << std::endl;
-        // cout << "chk_subsumed: x: " << x << std::endl;
         auto [subsumed, self_subsumed] = chk_lit(cls.size(), x);
         // cout << "chk_subsumed: subsumed: " << subsumed << std::endl;
         // cout << "chk_subsumed: self_subsumed: " << self_subsumed << std::endl;
@@ -918,7 +920,7 @@ void Wcnf::rm_subsumed_softs() {
       if (sub_idx != lit_Undef) return {true, sub_idx};
       for (auto x : cls) {
         auto [subsumed, self_subsumed] = chk_lit(cls.size(), ~x);
-        if (subsumed && self_subsumed != lit_Undef)
+        if (subsumed && self_subsumed != lit_Undef && ~x != self_subsumed)
           return {subsumed, self_subsumed};
       }
       return {false, lit_Undef};
@@ -938,37 +940,18 @@ void Wcnf::rm_subsumed_softs() {
       // }
       // cout << std::endl;
       auto [subsumed, self_subsumed] = chk_subsumed(sc);
-      // cout << "subsumed = " << subsumed << ", self_subsumed = "
-      //      << self_subsumed << std::endl;
-      // cout << "soft_cls[" << sc << "] = [";
-      // for (auto z : soft_cls[sc]) cout << z << " ";
-      // cout << "]\n";
+      for (auto x : soft_cls[sc]) marks[toInt(x)] = false;
       if (subsumed && self_subsumed == lit_Undef) {
         ++nsubsumed;
         sft_cdata[i].w = 0;
       } else if (subsumed && self_subsumed != lit_Undef) {
         ++nself_subsumed;
-        if (std::remove(soft_cls[sc].begin(), soft_cls[sc].end(),
-                        ~self_subsumed) != soft_cls[sc].end() - 1) {
+        auto len = soft_cls[sc].size();
+        soft_cls[sc].remove(~self_subsumed);
+        if (soft_cls[sc].size() == len) {
           log(1, "c WCNF: ERROR self subsuming did not remove one literal\n");
-          cout << " self_subsumed = " << self_subsumed << "\nsoft_cls[" << sc
-               << "] = [";
-          for (auto z : soft_cls[sc]) cout << z << " ";
-          cout << "]\n";
         }
-        soft_cls[sc].shrink(1);
       }
-        // cout << "after soft_cls[" << sc << "] = [";
-      // for (auto z : soft_cls[sc]) cout << z << " ";
-      // cout << "]\n";
-      for (auto x : soft_cls[sc]) {
-        marks[toInt(x)] = false;
-      }
-      // cout << "set marks to 0: " << std::endl;
-      // for (auto x : marks) {
-      //   cout << toInt(x) << ", ";
-      // }
-      // cout << std::endl;
     }
 
     log(1, "c WCNF: subsumed ", nsubsumed, " soft clauses with the hards\n");
@@ -1152,7 +1135,10 @@ void Wcnf::processMxs(const vector<vector<Lit>> mxs, Bvars& bvars) {
       //   _addHardClause(sftcls);
       // }
       // _addSoftClause(~dlit, unitWt);
-    } else {
+    } /* else { If preprocessing with maxpre is disabled and we come
+      // across a non-core mutex, this else branch handles the basecost
+      // incorrectly, leading to an incorrect total cost. Need to be fixed.
+
       // If the mutex is a non-core then there is a set of soft clauses at
       // most one of which can be TRUE. So we can add the wt of all but one
       // to base cost. In additon the transformation to a single new soft
@@ -1168,9 +1154,8 @@ void Wcnf::processMxs(const vector<vector<Lit>> mxs, Bvars& bvars) {
       // soft clauses. But TODO we should also check the approach of Bacchus
       // and Katesirelos CAV 2015 of introducing a b-var for each soft
       // clause and then have -d -> the disjunction of these bvars
-
-      for (auto l : mx) {
-        auto ci = bvars.clsIndex(l);
+    for (auto l : mx) {
+      auto ci = bvars.clsIndex(l);
         auto sftcls = getSoft(ci);
         if (sftcls.size() == 0) {
           cout << "c ERROR WCNF processMxs encountered zero length soft "
@@ -1187,10 +1172,11 @@ void Wcnf::processMxs(const vector<vector<Lit>> mxs, Bvars& bvars) {
       base_cost += unitWt * (mx.size() - 1);
       nfalse_softs += (mx.size() - 1);
       _addSoftClause(~dlit, unitWt);
-
+      
       // if (!orig_usoft.empty())
       //   mutexes.emplace_back(std::move(orig_usoft), coreMx, lit_Undef);
     }
+    */
   }
 
   // now rewite the softs
@@ -1418,7 +1404,11 @@ bool MXFinder::findMxs(vector<vector<Lit>>& mxs) {
       mxs.push_back(std::move(tmp));
     }
   }
-
+  
+  // Apparently the first element in the two stack leads most likely to errors. 
+  if (!twos.empty()){
+    twos.pop_back();
+  }
   if (!timedOut)
     while (!twos.empty()) {
       Lit blit = twos.back();

@@ -44,7 +44,7 @@ class Assumps;
 class SumManager;
 
 namespace MaxHS_Iface {
-class Cplex;
+class Optimizer;
 class SatSolver;
 class Muser;
 class GreedySolver;
@@ -88,7 +88,8 @@ class MaxSolver {
   MaxHS_Iface::SatSolver* satsolver{};
   MaxHS_Iface::GreedySolver* greedysolver{};
   MaxHS_Iface::Muser* muser{};
-  MaxHS_Iface::Cplex* cplex{};
+  MaxHS_Iface::Optimizer* optimizer{};
+  // MaxHS_Iface::Cplex* cplex{};
   SumManager* summations{};
   int top_freq{};
 
@@ -154,25 +155,25 @@ class MaxSolver {
   void initSftSatisfied();  // for var --> satisfied softs map for forcing neg
                             // b-vars in Fb
 
-  // Manage Cplex and Greedy solver Clauses.
+  // Manage Optimizer and Greedy solver Clauses.
   std::vector<vector<Lit>> dsjnt_cores;
   std::vector<vector<Lit>> find_seeding_clauses(Seed_type seed_type);
   bool allClausesSeeded{false};
 
   std::vector<int> bLitOccur;
-  Packed_vecs<Lit> cplexClauses{};
+  Packed_vecs<Lit> optimizerClauses{};
   Packed_vecs<Lit> greedyClauses{};
   Packed_vecs<int>
       sftSatisfied{};  // map from ordinary var --> satisfied sft clauses
 
-  int cplexAddNewClauses();
+  int optimizerAddNewClauses();
   int greedyAddNewClauses();
-  void cplexAddCls(std::vector<Lit>&& cls);
-  void store_cplex_greedy_cls(const std::vector<Lit>& cls);
+  void optimizerAddCls(std::vector<Lit>&& cls);
+  void store_optimizer_greedy_cls(const std::vector<Lit>& cls);
 
   // Transfer units between sub-solvers.
   int greedyAddNewForcedBvars();
-  int cplexAddNewForcedBvars();
+  int optimizerAddNewForcedBvars();
 
   struct GetNewUnits {
     int not_seen{0};
@@ -187,7 +188,7 @@ class MaxSolver {
     }
   };
 
-  GetNewUnits greedyNU, satBvarNU, cplexNU;
+  GetNewUnits greedyNU, satBvarNU, optimizerNU;
 
   // Statistics
   int amountConflictMin{};
@@ -197,7 +198,7 @@ class MaxSolver {
   void printErrorAndExit(const char* msg);
   void printSolution(const std::vector<lbool>& model);
   void printCurClause(const std::vector<Lit>& cls);
-  void reportCplex(Weight cplexLB, Weight solnWt);
+  void reportOptimizer(Weight optimizerLB, Weight solnWt);
   void reportSAT_min(lbool result, double iTime, size_t orig_size, int nMins,
                      double mTime, size_t final_size);
   void reportForced(const std::vector<Lit>& forced, Weight wt);
@@ -215,7 +216,7 @@ class MaxSolver {
 
   // internal Subroutines
   void disjointPhase(double time_limit = params.noLimit);
-  void allClausesSeeded_maxsat();
+  bool allClausesSeeded_maxsat();
   void seqOfSAT_maxsat();
   std::vector<Lit> extract_costBoundinglits(const std::vector<Lit>& soln) const;
   std::vector<Lit> extract_NonCoreBvars(const std::vector<Lit>& soln) const;
@@ -226,8 +227,8 @@ class MaxSolver {
   std::vector<Lit> abstractSolution(const std::vector<Lit>&);
   bool tryHarden_with_lp_soln(const Weight lp_objval,
                               std::vector<double>& lp_redvals,
-                              std::vector<Var>& cplex_vars);
-  int n_softs_forced_hard_not_in_cplex{};
+                              std::vector<Var>& optimizer_vars);
+  int n_softs_forced_hard_not_in_optimizer{};
   int n_softs_forced_hard{};
   int n_softs_forced_false{};
 
@@ -236,7 +237,7 @@ class MaxSolver {
   int n_touts_forced_true{};
   int n_touts_forced_false{};
 
-  bool get_cplex_conflicts(const std::vector<Lit>&, char type, double timeout,
+  bool get_optimizer_conflicts(const std::vector<Lit>&, char type, double timeout,
                            int max_cores);
   bool get_greedy_conflicts(double timeout, int max_cores);
   bool get_populate_conflicts(double timeout, int max_cores, double gap);
@@ -264,9 +265,9 @@ class MaxSolver {
   bool vec_isCore(const std::vector<Lit>& core);
 
   // Accumulate Cores
-  std::vector<Lit> getAssumpUpdates(int sinceCplex, std::vector<Lit>& core);
+  std::vector<Lit> getAssumpUpdates(int sinceOptimizer, std::vector<Lit>& core);
   std::vector<Lit> greedySoln(bool need_soln);
-  std::vector<Lit> fracOfCore(int nCplex, std::vector<Lit>& core);
+  std::vector<Lit> fracOfCore(int nOptimizer, std::vector<Lit>& core);
   Lit maxOccurring(const std::vector<Lit>& core);
   void incrBLitOccurrences(const std::vector<Lit>& core);
   lbool satsolve_min(const Assumps& inAssumps, std::vector<Lit>& outConflict,

@@ -381,6 +381,7 @@ class Wcnf {
 
   // mutexes
   vector<SC_mx> mutexes;
+
 };
 
 #endif

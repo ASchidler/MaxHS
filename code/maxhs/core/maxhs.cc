@@ -71,7 +71,7 @@ constexpr int minorVer{0};
 constexpr int update{0};
 
 int main(int argc, char** argv) {
-  if (!params.sverbosity && !params.cplex_output) {
+  if (!params.sverbosity && !params.optimizer_output) {
     std::ios::sync_with_stdio(false);
     std::cin.tie(0);
     std::cout.tie(0);

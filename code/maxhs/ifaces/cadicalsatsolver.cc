@@ -266,7 +266,7 @@ class cadical_EX_ClauseIterator : public CaDiCaL::WitnessIterator {
   cadical_EX_ClauseIterator(FnOnClause& f) : fn{f} {}
 
   bool witness(const std::vector<int>& icls,
-               [[maybe_unused]] const std::vector<int>& witness) {
+               [[maybe_unused]] const std::vector<int>& witness, uint64_t id = 0) {
     cls.clear();
     for (auto ilt : icls) cls.push_back(cadicalSolver::cadi2lit(ilt));
     return fn.on_clause(cls);

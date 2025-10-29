@@ -37,8 +37,8 @@ static const char* disjoint = "D: Disjoint Phase";
 static const char* seed = "E: Seeding";
 static const char* seqOfSat = "F: Sequence of Sat";
 static const char* muser = "G: Core Minimization";
-static const char* cplex = "H: CPLEX";
-static const char* pop = "I: CPLEX Solution Pool and Populate";
+static const char* optimizer = "H: optimizer";
+static const char* pop = "I: optimizer Solution Pool and Populate";
 static const char* pre = "J: Preprocessing";
 static const char* debug = "K: Debugging";
 
@@ -103,9 +103,9 @@ Option<double> opt_abstract_max_ave_size(
     "Don't do abstractions if average core size is greater than this limit "
     "(-1==no limit)",
     100.0, Options::No_Limit);
-Option<unsigned> opt_abstract_cplex_cores(
-    abstract, "abstract-cplex_cores",
-    "Generate cores from abstracted cplex solution (0=cores from non-abstract "
+Option<unsigned> opt_abstract_optimizer_cores(
+    abstract, "abstract-optimizer_cores",
+    "Generate cores from abstracted optimizer solution (0=cores from non-abstract "
     "soln only, 1=cores "
     "from abstract soln only, 2=cores from both abstract and non-abstract soln",
     2, 0, 2);
@@ -199,7 +199,7 @@ Option<bool> opt_seed_learnts(
 Option<unsigned> opt_coretype(
     maxhs, "coretype",
     "JD: Type of constraints to learn and"
-    " feed to CPLEX (0 = core constraints only) (1 = mixed constraints).",
+    " feed to optimizer (0 = core constraints only) (1 = mixed constraints).",
     0, 0, 1);
 Option<unsigned> opt_seedtype(
     seed, "seedtype",
@@ -214,18 +214,18 @@ Option<unsigned> opt_seed_all_limit(
     seed, "seed-all-limit",
     "If the total number of variables is <= this limit and the total number of "
     "clauses <= 64* this limit) then seed all clauses into "
-    "CPLEX (subject to \"seed-max\" limit...CPLEX will try to solve "
+    "optimizer (subject to \"seed-max\" limit...optimizer will try to solve "
     "but SAT might also be used",
     256 * 2);
 
-Option<double> opt_seed_all_cpu_before_cplex(
-    seed, "seed_cpu_before_cplex",
-    "CPU time limit before calling cplex when all clauses seeded", 200.0,
+Option<double> opt_seed_all_cpu_before_optimizer(
+    seed, "seed_cpu_before_optimizer",
+    "CPU time limit before calling optimizer when all clauses seeded", 200.0,
     Options::No_Limit);
 
-Option<double> opt_all_seeded_first_cplex_cpu(
-    seed, "all-seeded-1st-cplex-cpu",
-    "CPU limit for first cplex solve when all clauses seeded", 100.0,
+Option<double> opt_all_seeded_first_optimizer_cpu(
+    seed, "all-seeded-1st-optimizer-cpu",
+    "CPU limit for first optimizer solve when all clauses seeded", 100.0,
     Options::No_Limit);
 
 Option<double> opt_all_seeded_first_abs_cpu(
@@ -240,19 +240,19 @@ Option<double> opt_all_seeded_2nd_abs_cpu(
 
 // Populate and Soln Pool
 //   limit
-Option<unsigned> opt_cplex_solnpool_cap(
-    pop, "cplex-solnpool-cap", "Set the capacity of cplex solution pool", 256);
+Option<unsigned> opt_optimizer_solnpool_cap(
+    pop, "optimizer-solnpool-cap", "Set the capacity of optimizer solution pool", 256);
 
-Option<unsigned> opt_cplex_pop_nsoln(pop, "cplex-pop-nsoln",
-                                     "Set the size of cplex population pool",
+Option<unsigned> opt_optimizer_pop_nsoln(pop, "optimizer-pop-nsoln",
+                                     "Set the size of optimizer population pool",
                                      512 / 2);
-Option<double> opt_cplex_pop_cpu_lim(
-    pop, "cplextime-pop-cpu-lim",
-    "CPU time limit on cplex populate (-1 == no limit)", 7.5,
+Option<double> opt_optimizer_pop_cpu_lim(
+    pop, "optimizertime-pop-cpu-lim",
+    "CPU time limit on optimizer populate (-1 == no limit)", 7.5,
     Options::No_Limit);
 
-Option<unsigned> opt_trypop(pop, "cplex-populate",
-                            "Use cplex populate to obtain more solutions "
+Option<unsigned> opt_trypop(pop, "optimizer-populate",
+                            "Use optimizer populate to obtain more solutions "
                             "(0=never) (1=when potentially useful) (2=always)",
                             1, 0, 2);
 
@@ -300,18 +300,18 @@ Option<unsigned> opt_frac_rampup_end(
     "fract of core relaxed linearly to reach final \"relaxfrac\"  after this "
     "many cores accumulated",
     512);
-Option<unsigned> opt_max_cores_before_cplex(
-    seqOfSat, "max-cores-before-cplex",
-    "FB: Force a call to Cplex after this many constraints", 300);
+Option<unsigned> opt_max_cores_before_optimizer(
+    seqOfSat, "max-cores-before-optimizer",
+    "FB: Force a call to optimizer after this many constraints", 300);
 
-Option<double> opt_max_cpu_before_cplex(
-    seqOfSat, "max-cpu-before-cplex",
-    "FB: Force a call to Cplex after this many CPU seconds (-1 == no limit)",
+Option<double> opt_max_cpu_before_optimizer(
+    seqOfSat, "max-cpu-before-optimizer",
+    "FB: Force a call to optimizer after this many CPU seconds (-1 == no limit)",
     200.0, Options::No_Limit);
 
 Option<bool> opt_b_m_s(
     seqOfSat, "use-ub-mipstart",
-    "FB: Use current Sat solver upper bound model as cplex start. This entails "
+    "FB: Use current Sat solver upper bound model as optimizer start. This entails "
     "deleting all other starts",
     true);
 
@@ -326,21 +326,35 @@ Option<bool> opt_find_forced(
 
 Option<bool> opt_lp_harden(
     seqOfSat, "lp-harden",
-    "Use LP version of CPLEX model to force soft clauses", true);
+    "Use LP version of optimizer model to force soft clauses", true);
 
 // Other Controls
-// CPLEX Solver Options
-Option<unsigned> opt_cplex_threads(
-    cplex, "cplex-threads",
-    "Allow cplex to use this many threads (1 = sequential processing)", 1, 1,
+// optimizer Solver Options
+#if defined(WITH_CPLEX)
+    constexpr const char* default_optimizer = "cplex";
+#elif defined(WITH_SCIP)
+    constexpr const char* default_optimizer = "scip";
+#elif defined(WITH_SCIP_EXACT)
+    constexpr const char* default_optimizer = "scip_exact";
+#else
+    constexpr const char* default_optimizer = "none";
+#endif
+
+Option<std::string> opt_optimizer(
+    optimizer, "optimizer", "Which optimizer to use (cplex, scip or scip_exact)", default_optimizer);
+
+
+Option<unsigned> opt_optimizer_threads(
+    optimizer, "optimizer-threads",
+    "Allow optimizer to use this many threads (1 = sequential processing)", 1, 1,
     124);
-Option<bool> opt_cplex_tune(
-    cplex, "cplex-tune",
-    "Use cplex parameter setting recommended by cplex-tune", false);
-Option<double> opt_cplex_min_ticks(
-    cplex, "cplex-min-ticks",
-    "Run CPLEX for at least this 1000's of its deterministic ticks can allow "
-    "CPLEX to find better feasible (non-optimal) solutions",
+Option<bool> opt_optimizer_tune(
+    optimizer, "optimizer-tune",
+    "Use optimizer parameter setting recommended by optimizer-tune", false);
+Option<double> opt_optimizer_min_ticks(
+    optimizer, "optimizer-min-ticks",
+    "Run optimizer for at least this 1000's of its deterministic ticks can allow "
+    "optimizer to find better feasible (non-optimal) solutions",
     4.0, 1.0);
 
 // //Preprocessing
@@ -381,7 +395,7 @@ Option<bool> opt_prepro_simplify_and_exit(
 
 Option<bool> opt_prepro_mx_seed_originals(
     pre, "mx-seed-mxes",
-    "Allow original softs clauses in mutexes to be seeded to CPLEX when "
+    "Allow original softs clauses in mutexes to be seeded to optimizer when "
     "formula is transformed",
     true);  // true
 
@@ -396,12 +410,12 @@ Option<double> opt_prepro_mx_max_cpu(
     15.0, Options::No_Limit);
 
 // //Debugging
-Option<bool> opt_cplex_data_chk(debug, "cplex-data-chk",
-                                "Run cplex data checker on its input", true);
-Option<bool> opt_cplex_write_model(debug, "cplex-wrt-model",
-                                   "Make cplex write out each of its models",
+Option<bool> opt_optimizer_data_chk(debug, "optimizer-data-chk",
+                                "Run optimizer data checker on its input", true);
+Option<bool> opt_optimizer_write_model(debug, "optimizer-wrt-model",
+                                   "Make optimizer write out each of its models",
                                    false);
-Option<bool> opt_cplex_output(debug, "cplex-output", "Turn on cplex output",
+Option<bool> opt_optimizer_output(debug, "optimizer-output", "Turn on optimizer output",
                               false);
 
 void Params::readOptions() {
@@ -443,13 +457,13 @@ void Params::readOptions() {
   seed_max = opt_maxseeds;
   seed_learnts = opt_seed_learnts;
   seed_all_limit = opt_seed_all_limit;
-  seed_all_cpu = opt_seed_all_cpu_before_cplex;
+  seed_all_cpu = opt_seed_all_cpu_before_optimizer;
   frac_to_relax = opt_relaxfrac;
   frac_rampup_start = opt_frac_rampup_start;
   frac_rampup_end = opt_frac_rampup_end;
-  max_cores_before_cplex = opt_max_cores_before_cplex;
-  max_cpu_before_cplex = opt_max_cpu_before_cplex;
-  //  max_cplex_calls_before_opt = opt_max_cplex_calls_before_optimum;
+  max_cores_before_optimizer = opt_max_cores_before_optimizer;
+  max_cpu_before_optimizer = opt_max_cpu_before_optimizer;
+  //  max_optimizer_calls_before_opt = opt_max_optimizer_calls_before_optimum;
   lp_harden = opt_lp_harden;
 
   sort_assumps = opt_sort_assumps;
@@ -486,26 +500,27 @@ void Params::readOptions() {
       break;
   }
 
-  // cplex limits
-  cplex_threads = opt_cplex_threads;
-  cplex_tune = opt_cplex_tune;
-  cplex_min_ticks = opt_cplex_min_ticks;
-  cplex_data_chk = opt_cplex_data_chk;
-  cplex_write_model = opt_cplex_write_model;
-  cplex_output = opt_cplex_output;
+  // optimizer limits
+  optimizer = opt_optimizer;
+  optimizer_threads = opt_optimizer_threads;
+  optimizer_tune = opt_optimizer_tune;
+  optimizer_min_ticks = opt_optimizer_min_ticks;
+  optimizer_data_chk = opt_optimizer_data_chk;
+  optimizer_write_model = opt_optimizer_write_model;
+  optimizer_output = opt_optimizer_output;
 
-  // cplex_solnpool_cap = opt_cplex_solnpool_cap;
-  cplex_pop_nsoln = opt_cplex_pop_nsoln;
-  cplex_pop_cpu_lim =
-      (opt_cplex_pop_cpu_lim > 0) ? opt_cplex_pop_cpu_lim : noLimit;
-  // trypop_cplextime_ub = (opt_trypop_cplextime_ub > 0) ?
-  // opt_trypop_cplextime_ub : noLimit; trypop_feedtime_lb =
+  // optimizer_solnpool_cap = opt_optimizer_solnpool_cap;
+  optimizer_pop_nsoln = opt_optimizer_pop_nsoln;
+  optimizer_pop_cpu_lim =
+      (opt_optimizer_pop_cpu_lim > 0) ? opt_optimizer_pop_cpu_lim : noLimit;
+  // trypop_optimizertime_ub = (opt_trypop_optimizertime_ub > 0) ?
+  // opt_trypop_optimizertime_ub : noLimit; trypop_feedtime_lb =
   // opt_trypop_feedtime_lb;
   //  trypop = opt_trypop;
   trypop = opt_trypop;
   conflicts_from_ub = opt_conflicts_from_ub;
 
-  if (opt_cplex_pop_nsoln == 0) trypop = 0;
+  if (opt_optimizer_pop_nsoln == 0) trypop = 0;
 
   // preprocess
   preprocess = opt_preprocess;
@@ -524,12 +539,12 @@ void Params::readOptions() {
 
   abstract = opt_abstract;
   abstract_max_ave_size = opt_abstract_max_ave_size;
-  abstract_cplex_cores = opt_abstract_cplex_cores;
+  abstract_optimizer_cores = opt_abstract_optimizer_cores;
   abstract_greedy_cores = opt_abstract_greedy_cores;
   abstract_min_size = opt_abstract_min_size;
   abstract_max_core_size = opt_abstract_max_core_size;
   abstract_min_cores = opt_abstract_min_cores;
-  all_seeded_first_cplex_cpu = opt_all_seeded_first_cplex_cpu;
+  all_seeded_first_optimizer_cpu = opt_all_seeded_first_optimizer_cpu;
   all_seeded_first_abs_cpu = opt_all_seeded_first_abs_cpu;
   all_seeded_2nd_abs_cpu = opt_all_seeded_2nd_abs_cpu;
   cpu_per_exhaust = opt_cpu_per_exhaust;

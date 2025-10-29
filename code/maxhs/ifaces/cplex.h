@@ -25,6 +25,8 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef CPLEX_H
 #define CPLEX_H
 
+#include "maxhs/ifaces/optimizer.h"
+
 #include <ilcplex/cplexx.h>
 #include <map>
 #include <utility>
@@ -52,25 +54,18 @@ using std::vector;
 
 namespace MaxHS_Iface {
 
-enum class Cplex_solver_type { with_lp, no_lp };
-enum class Cplex_callback_type {
-  no_callback,
-  stop_less_than_ub,
-  stop_less_than_equal_ub
-};
-enum class Cplex_soln_status { error, no_solution, feasible, optimal };
 
-class Cplex {
+class Cplex : public Optimizer {
  public:
   Cplex(Bvars& b, SumManager* s, vector<lbool>& ubModelSofts,
         vector<lbool>& ubModel, bool integerWts,
-        Cplex_solver_type solver_type = Cplex_solver_type::with_lp);
+        Optimizer_solver_type solver_type = Optimizer_solver_type::with_lp);
   ~Cplex();
 
-  std::pair<Weight, Cplex_soln_status> solveBudget(
+  std::pair<Weight, Optimizer_soln_status> solveBudget(
       vector<Lit>& solution, double UB, double timeLimit,
-      Cplex_callback_type callback_type =
-          Cplex_callback_type::stop_less_than_ub) {
+      Optimizer_callback_type callback_type =
+          Optimizer_callback_type::stop_less_than_ub) {
     // Find best solution within time and call back limits.  return
     // <wt, Cplex_soln_status> a pair, where wt is the objective cost
     // of the best solution found (if one was found) and
@@ -89,10 +84,10 @@ class Cplex {
     return val;
   }
 
-  std::pair<Weight, Cplex_soln_status> solve(
+  std::pair<Weight, Optimizer_soln_status> solve(
       vector<Lit>& solution, double UB,
-      Cplex_callback_type callback_type =
-          Cplex_callback_type::stop_less_than_ub) {
+      Optimizer_callback_type callback_type =
+          Optimizer_callback_type::stop_less_than_ub) {
     double timeLimit{-1.0};
     auto ret = solveBudget(solution, UB, timeLimit, callback_type);
     return ret;
@@ -124,8 +119,8 @@ class Cplex {
 
   bool add_mutex_constraint(const SC_mx& mx);
   bool add_sum_constraint(vector<Lit>&, int64_t);
-  bool var_in_cplex(Var v) { return ex2in(v) != var_Undef; }
-  bool lit_in_cplex(Lit l) { return var_in_cplex(var(l)); }
+  bool var_in_optimizer(Var v) { return ex2in(v) != var_Undef; }
+  bool lit_in_optimizer(Lit l) { return var_in_optimizer(var(l)); }
 
   // stats
   int nCnstr() { return numConstraints; }
@@ -173,12 +168,12 @@ class Cplex {
 
   // main processing code
   void addNewVar(Var ex);
-  std::pair<Weight, Cplex_soln_status> getSolution(vector<Lit>& solution,
+  std::pair<Weight, Optimizer_soln_status> getSolution(vector<Lit>& solution,
                                                    bool optimal);
 
-  std::pair<Weight, Cplex_soln_status> solve_(
+  std::pair<Weight, Optimizer_soln_status> solve_(
       vector<Lit>& solution, double UB, double timeLimit,
-      Cplex_callback_type callback_type);
+      Optimizer_callback_type callback_type);
 
   Weight solve_lp_relaxation_(vector<double>& solution,
                               vector<double>& reduced_costs,

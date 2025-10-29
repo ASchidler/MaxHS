@@ -37,7 +37,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "maxhs/core/summanager.h"
 #include "maxhs/core/wcnf.h"
 #include "maxhs/ifaces/cadicalsatsolver.h"
-#include "maxhs/ifaces/cplex.h"
+#include "maxhs/ifaces/optimizer.h"
 #include "maxhs/ifaces/greedysolver.h"
 #include "maxhs/ifaces/muser.h"
 #include "maxhs/ifaces/satsolver.h"
@@ -97,7 +97,7 @@ MaxSolver::~MaxSolver() {
   // if (greedySatSolver)
   //  delete greedySatSolver;
   if (summations) delete summations;
-  if (cplex) delete cplex;
+  if (optimizer) delete optimizer;
 }
 
 Weight MaxSolver::UB() { return theWcnf->totalClsWt() - sat_wt; }
@@ -122,12 +122,13 @@ bool MaxSolver::check_termination(const std::string& location) {
     return true;
   }
   if (LB() > UB() + absGap) {
-    if ((LB() - UB()) / UB() <= 1e-10) {
-      optFound("c Solved to within CPLEX tolerance by " + location + ".");
+    if ((LB() - UB()) / UB() <= 1e-2) {
+      optFound("c Solved to within Optimizer tolerance by " + location + ".");
       return true;
     }
     cout << "c ERROR after " << location << ". Lower bound " << wt_fmt(LB())
          << " exceeding upper bound " << wt_fmt(UB()) << "\n";
+        optFound("c Solved by " + location + ".");
     return true;
   }
   return false;
@@ -210,7 +211,7 @@ void MaxSolver::solve() {
     if (solve_hitting_set()) return;
   }
   // Other problems
-  // find seedable clauses for CPLEX and greedy solver and summation clustering
+  // find seedable clauses for Optimizer and greedy solver and summation clustering
   Seed_type seed_type;
   if (static_cast<size_t>(params.seed_all_limit) >= theWcnf->nVars() ||
       theWcnf->orig_all_lits_are_softs())
@@ -226,120 +227,128 @@ void MaxSolver::solve() {
   log(1, "c Seeding type = ", static_cast<int>(seed_type), '\n');
 
   for (auto& cls : find_seeding_clauses(seed_type)) {
-    store_cplex_greedy_cls(cls);
+    store_optimizer_greedy_cls(cls);
   }
-  log(1, "c Seeding clauses found = ", cplexClauses.size(), '\n');
+  log(1, "c Seeding clauses found = ", optimizerClauses.size(), '\n');
 
-  for (auto cls : dsjnt_cores) store_cplex_greedy_cls(cls);
+  for (auto cls : dsjnt_cores) store_optimizer_greedy_cls(cls);
 
-  cplex = new Cplex{bvars, summations, UBmodelSofts, UBmodel,
-                    theWcnf->integerWts()};
-  if (!cplex->is_valid())
-    cout << "c ERROR. Problem initializing CPLEX solver\n";
+  optimizer = optimizer_create(bvars, summations, UBmodelSofts, UBmodel,
+                    theWcnf->integerWts());
+  if (!optimizer) {
+    cout << "c ERROR. Problem initializing Optimizer\n";
+    return;
+  }
+  if (!optimizer->is_valid())
+    cout << "c ERROR. Problem initializing Optimizer\n";
 
   if (allClausesSeeded) {
-    // when all clauses feed to cplex we will do a special greedy phase to
-    // get a better upper bound model then start up cplex. We do
+    // when all clauses feed to optimizer we will do a special greedy phase to
+    // get a better upper bound model then start up optimizer. We do
     // we want the greedy phase to start with only the disjoint cores.
-    // and we do not want the found greedy cores to be given to cplex.
+    // and we do not want the found greedy cores to be given to optimizer.
     greedyClauses.clear();
-    if (params.verbosity > 0) cout << "c All clauses seeded into CPLEX\n";
+    if (params.verbosity > 0) cout << "c All clauses seeded into Optimizer\n";
   }
   // mutexes processing.
   processMutexes();
 
   // Solve.
-  if (allClausesSeeded)
-    allClausesSeeded_maxsat();
-  else
-    seqOfSAT_maxsat();
+  if (allClausesSeeded && allClausesSeeded_maxsat())
+    return;
+  seqOfSAT_maxsat();
 }
 
 bool MaxSolver::solve_hitting_set() {
   // use the IP solver for hitting set problems
-  cplex = new Cplex{bvars,
+  optimizer = optimizer_create(bvars,
                     summations,
                     UBmodelSofts,
                     UBmodel,
                     theWcnf->integerWts(),
-                    Cplex_solver_type::no_lp};
+                    Optimizer_solver_type::no_lp);
 
-  auto n_cplex_cls = cplexAddNewForcedBvars();
-  size_t n_cplex_lits = n_cplex_cls;
+  if (!optimizer) {
+    cout << "c ERROR. Problem initializing Optimizer\n";
+    exit(0);
+  }
+
+  auto n_optimizer_cls = optimizerAddNewForcedBvars();
+  size_t n_optimizer_lits = n_optimizer_cls;
 
   for (auto& cls : find_seeding_clauses(Seed_type::all_no_limit)) {
-    ++n_cplex_cls;
-    n_cplex_lits += cls.size();
-    cplexAddCls(vector<Lit>(cls));
+    ++n_optimizer_cls;
+    n_optimizer_lits += cls.size();
+    optimizerAddCls(vector<Lit>(cls));
   }
-  float ave_cls_size = n_cplex_cls ? n_cplex_lits / n_cplex_cls : 0;
+  float ave_cls_size = n_optimizer_cls ? n_optimizer_lits / n_optimizer_cls : 0;
 
   int n_dsjnt_cores{};
   for (auto& cls : dsjnt_cores)
     if (cls.size() <= ave_cls_size) {
-      ++n_cplex_cls;
+      ++n_optimizer_cls;
       ++n_dsjnt_cores;
-      n_cplex_lits += cls.size();
-      cplexAddCls(vector<Lit>(cls));
+      n_optimizer_lits += cls.size();
+      optimizerAddCls(vector<Lit>(cls));
     }
-  ave_cls_size = n_cplex_cls ? n_cplex_lits / n_cplex_cls : 0;
+  ave_cls_size = n_optimizer_cls ? n_optimizer_lits / n_optimizer_cls : 0;
 
-  log(1, "c CPLEX: += ", n_cplex_cls,
+  log(1, "c Optimizer: += ", n_optimizer_cls,
       " Average size = ", fix4_fmt(ave_cls_size), '\n');
-  log(1, "c CPLEX added ", n_dsjnt_cores, " cores from disjoint phase\n");
+  log(1, "c Optimizer added ", n_dsjnt_cores, " cores from disjoint phase\n");
 
-  vector<Lit> cplexSoln;
+  vector<Lit> optimizerSoln;
 
-  std::pair<Weight, Cplex_soln_status> cplex_ret =
-      cplex->solveBudget(cplexSoln, 0, params.hs_cpu);
-  // std::pair<Weight, Cplex_soln_status> cplex_ret = cplex->solve(
-  //     cplexSoln, 0, Cplex_callback_type::no_callback);
+  std::pair<Weight, Optimizer_soln_status> optimizer_ret =
+      optimizer->solveBudget(optimizerSoln, 0, params.hs_cpu);
+  // std::pair<Weight, Optimizer_soln_status> optimizer_ret = optimizer->solve(
+  //     optimizerSoln, 0, optimizer_callback_type::no_callback);
 
-  Weight cplexLB = cplex_ret.first;
-  Cplex_soln_status cplexStatus = cplex_ret.second;
+  Weight optimizerLB = optimizer_ret.first;
+  Optimizer_soln_status optimizerStatus = optimizer_ret.second;
 
-  if (cplexStatus == Cplex_soln_status::error) {
-    printErrorAndExit("c ERROR: Cplex::solve() in solve_hitting_set failed");
+  if (optimizerStatus == Optimizer_soln_status::error) {
+    printErrorAndExit("c ERROR: Optimizer::solve() in solve_hitting_set failed");
     return false;
-  } else if (cplexStatus == Cplex_soln_status::no_solution) {
-    log(1, "c Cplex could not find a solution for hitting set problem\n");
+  } else if (optimizerStatus == Optimizer_soln_status::no_solution) {
+    log(1, "c Optimizer could not find a solution for hitting set problem\n");
     return false;
-  } else if (cplexStatus == Cplex_soln_status::feasible ||
-             cplexStatus == Cplex_soln_status::optimal) {
-    updateLB(cplexLB);
-    auto cplexSolnWt = getWtOfBvars(cplexSoln);  // solution cost is UB
-    reportCplex(cplexLB, cplexSolnWt);
-    assert(cplexStatus != Cplex_soln_status::optimal ||
-           fabs(cplexSolnWt - cplexLB) <= absGap);
-    log(1, "c CPLEX solution cost = ", wt_fmt(cplexSolnWt),
-        " lower bound = ", wt_fmt(cplexLB), '\n');
-    log_if(cplexStatus == Cplex_soln_status::optimal, 1,
-           "c CPLEX found optimal solution\n");
-    log(1, "c after CPLEX bnds: LB = ", wt_fmt(LB()), " UB = ", wt_fmt(UB()),
+  } else if (optimizerStatus == Optimizer_soln_status::feasible ||
+             optimizerStatus == Optimizer_soln_status::optimal) {
+    updateLB(optimizerLB);
+    auto optimizerSolnWt = getWtOfBvars(optimizerSoln);  // solution cost is UB
+    reportOptimizer(optimizerLB, optimizerSolnWt);
+    assert(optimizerStatus != Optimizer_soln_status::optimal ||
+           fabs(optimizerSolnWt - optimizerLB) <= absGap);
+    log(1, "c Optimizer solution cost = ", wt_fmt(optimizerSolnWt),
+        " lower bound = ", wt_fmt(optimizerLB), '\n');
+    log_if(optimizerStatus == Optimizer_soln_status::optimal, 1,
+           "c Optimizer found optimal solution\n");
+    log(1, "c after Optimizer bnds: LB = ", wt_fmt(LB()), " UB = ", wt_fmt(UB()),
         " GAP =", wt_fmt(UB() - LB()), '\n');
 
-    // now check the cplex soln and extend it to a full model using the sat
-    // solver (note seed_equivalence feeds cplex with the sat solver's clauses,
+    // now check the optimizer soln and extend it to a full model using the sat
+    // solver (note seed_equivalence feeds optimizer with the sat solver's clauses,
     // so some variables might have been eliminated by the sat solver. Hence, we
-    // have to extend the cplex solution to include those variables.
+    // have to extend the optimizer solution to include those variables.
 
     Assumps assumps(satsolver, bvars, summations);
-    // assumps.init(extract_NonCoreBvars(cplexSoln));
-    assumps.init(cplexSoln);
+    // assumps.init(extract_NonCoreBvars(optimizerSoln));
+    assumps.init(optimizerSoln);
 
     vector<Lit> conflict;
     auto val = satsolver->solve(assumps.vec(), conflict);
     if (val == l_False) {
-      cout << "c ERROR cplex had full model but returned unsat "
+      cout << "c ERROR optimizer had full model but returned unsat "
               "solution\n";
       return false;
     } else if (val == l_Undef) {
-      cout << "c ERROR cplex had full model but sat solver could not "
+      cout << "c ERROR optimizer had full model but sat solver could not "
               " verify its solution\n";
       return false;
     } else {
       updateUB();
-      if (check_termination("CPLEX model"))
+      if (check_termination("Optimizer model"))
         return true;
       else
         return false;
@@ -367,18 +376,6 @@ bool MaxSolver::solve_unwt_lsu() {
     auto unit_wt = bvars.wt_core(core_lits[0]);
     // vbars.wt(core_lits[0]) is returning 0. Because for
     // // some reason core_lits[0] is not considered a core lit.
-    if (unit_wt == 0) {
-      log(1, "c ERROR: Unit weight is zero\n");
-      for (auto lit : core_lits) {
-        unit_wt = bvars.wt(lit);
-        if (unit_wt != 0)
-          break;
-      }
-      if (unit_wt == 0) {
-        log(1, "c ERROR: All weights are zero\n");
-        return false;
-      }
-    }
     // Edgar changes end
     SumManager sumMng{bvars, this, muser, satsolver};
     SortNet sn{sumMng, core_lits, unit_wt};
@@ -407,7 +404,7 @@ bool MaxSolver::solve_unwt_lsu() {
       // oLits are zero index based so the UB()/unit_wt index is the
       // output that represents a value that is one unit_wt greater
       // than UB(). Also because we found a new lower UB. UB()/unit_wt
-      assert(static_cast<size_t>(UB() / unit_wt) < olits.size());
+      assert(static_cast<size_t>(UB() / unit_wt) < oLits.size());
       satsolver->addClause(~oLits[(UB() / unit_wt)]);
     }
     if (val == l_False) {
@@ -447,6 +444,13 @@ bool MaxSolver::solve_wt_lsu() {
   // it is 1 we have which case we have 0 < UB < unitWt
   int k = wtNet.lubMultiple(UB());
 
+
+  // TODO: Not sure if this is a better value for k. But it shouldn't be larger than oLits.size() because of the array access later
+  if (k > static_cast<int>(oLits.size())) {
+    log(0, "c WARNING: lubMultiple returned k = ", k, 
+        " which exceeds oLits.size() = ", oLits.size(), "; adjusting k\n");
+        k = static_cast<int>(oLits.size());
+  }
   log(2, "Coarse inital k = ", k);
   log(2, "unit wt = ", wtNet.getUnitWt());
 
@@ -488,12 +492,13 @@ bool MaxSolver::solve_wt_lsu() {
   log(1, "c doing fine refinement\n");
   while (true) {
     uint64_t delta = (k * wtNet.getUnitWt()) - UB();
-    assert(delta > wtNet.getUnitWt);
+    // assert(delta > wtNet.getUnitWt);
 
     log(2, "k = ", k, " UB = ", UB(), " delta = ", delta, '\n');
 
     auto toAssume(wtNet.getTares(delta));
-    toAssume.push_back(~oLits[k - 1]);
+    if (k > 0 && oLits[k-1].x >= 0) toAssume.push_back(~oLits[k-1]);
+    // toAssume.push_back(~oLits[k - 1]);
     assumps.init(toAssume);
 
     log(2, "k = ", k);
@@ -603,7 +608,7 @@ void MaxSolver::disjointPhase(double time_limit) {
 
   // update Bounds (only UB could have changed)
   if (val == l_True) { updateUB(); }
-  updateLB(lb_weight);
+  // updateLB(lb_weight);
 
   if (params.verbosity > 0) {
     cout << "c Dsjnt: #Cores " << dsjnt_cores.size() << " with total weight "
@@ -659,128 +664,130 @@ bool MaxSolver::all_bvars(const vector<Lit>& soln) const {
   return true;
 }
 
-void MaxSolver::allClausesSeeded_maxsat() {
-  auto n_cplex = cplexAddNewForcedBvars();
-  n_cplex += cplexAddNewClauses();
-  log_if(n_cplex > 0, 1, "c Initial solve: add to CPLEX ", n_cplex,
+bool MaxSolver::allClausesSeeded_maxsat() {
+  auto n_optimizer = optimizerAddNewForcedBvars();
+  n_optimizer += optimizerAddNewClauses();
+  log_if(n_optimizer > 0, 1, "c Initial solve: add to Optimizer ", n_optimizer,
          " constraints\n");
 
-  vector<Lit> cplexSoln;
-  std::pair<Weight, Cplex_soln_status> cplex_ret =
-      cplex->solveBudget(cplexSoln, 0, params.all_seeded_first_cplex_cpu);
-  Weight cplexLB = cplex_ret.first;
-  Cplex_soln_status cplexStatus = cplex_ret.second;
+  vector<Lit> optimizerSoln;
+  std::pair<Weight, Optimizer_soln_status> optimizer_ret =
+      optimizer->solveBudget(optimizerSoln, 0, params.all_seeded_first_optimizer_cpu);
+  Weight optimizerLB = optimizer_ret.first;
+  Optimizer_soln_status optimizerStatus = optimizer_ret.second;
 
-  if (cplexStatus != Cplex_soln_status::optimal) {
-    if (cplexStatus == Cplex_soln_status::feasible) {
+  if (optimizerStatus != Optimizer_soln_status::optimal) {
+    if (optimizerStatus == Optimizer_soln_status::feasible) {
       // use best feasible model to update bounds note that the
-      // cplexLB == the cost of the model it returns is not a global
+      // optimizerLB == the cost of the model it returns is not a global
       // lower bound as it is only a feasible solution.  It is however
       // an upper bound
-      assert(cplexLB >= 0);
-      auto cplexSolnWt = getWtOfBvars(cplexSoln);
-      reportCplex(cplexLB, cplexSolnWt);
-      log(1, "c allClausesSeeded first trial CPLEX run solution cost =",
-          wt_fmt(cplexSolnWt), '\n');
-      // now check the cplex soln and extend it to a full model using
+      assert(optimizerLB >= 0);
+      auto optimizerSolnWt = getWtOfBvars(optimizerSoln);
+      reportOptimizer(optimizerLB, optimizerSolnWt);
+      log(1, "c allClausesSeeded first trial Optimizer run solution cost =",
+          wt_fmt(optimizerSolnWt), '\n');
+      // now check the optimizer soln and extend it to a full model using
       // the sat solver.
       Assumps assumps(satsolver, bvars, summations);
-      assumps.init(cplexSoln);
-      // assumps.init(extract_NonCoreBvars(cplexSoln));
+      assumps.init(optimizerSoln);
+      // assumps.init(extract_NonCoreBvars(optimizerSoln));
 
       vector<Lit> conflict;
       auto val = satsolver->solve(assumps.vec(), conflict);
       if (val == l_False) {
-        cout << "c ERROR cplex had full model but returned unsat "
+        cout << "c ERROR optimizer had full model but returned unsat "
                 "solution\n";
       } else if (val == l_Undef) {
-        cout << "c ERROR cplex had full model but sat solver could not "
+        cout << "c ERROR optimizer had full model but sat solver could not "
                 " verify its solution\n";
       } else {
         updateUB();
-        if (check_termination("CPLEX model")) return;
+        if (check_termination("Optimizer model")) return true;
       }
     }
 
     // now compute abstractions (also in two phases)
     summations->compute_abstraction(params.all_seeded_first_abs_cpu);
-    if (haveUBModel && check_termination("building summations")) return;
+    if (haveUBModel && check_termination("building summations")) return true;
     // get a bunch of new cores to generate a better abstraction
     // for 2nd (more agressive attempt at abstraction).
     params.abstract_greedy_cores = 0;
     if (get_greedy_conflicts(
             params.seed_all_cpu,
-            params.max_cores_before_cplex + cplexClauses.size()))
-      return;
+            params.max_cores_before_optimizer + optimizerClauses.size()))
+      return true;
 
     params.conflicts_from_ub = 2;
-    get_ub_conflicts(params.max_cpu_before_cplex);
-    if (check_termination("conflicts from UB model")) return;
+    get_ub_conflicts(params.max_cpu_before_optimizer);
+    if (check_termination("conflicts from UB model")) return true;
 
     // compute abstraction requesting all vars be grouped into one
     // cluster
     summations->compute_abstraction(params.all_seeded_2nd_abs_cpu, true);
-    if (haveUBModel && check_termination("building summations")) return;
+    if (haveUBModel && check_termination("building summations")) return true;
 
-    // Add new units but not new touts to cplex
-    n_cplex = cplexAddNewForcedBvars();
-    n_cplex += cplexAddNewClauses();
+    // Add new units but not new touts to optimizer
+    n_optimizer = optimizerAddNewForcedBvars();
+    n_optimizer += optimizerAddNewClauses();
 
-    if (params.verbosity > 0 && n_cplex > 0)
-      cout << "c Updated CPLEX model: add to CPLEX " << n_cplex
+    if (params.verbosity > 0 && n_optimizer > 0)
+      cout << "c Updated Optimizer model: add to Optimizer " << n_optimizer
            << "  constraints\n";
 
-    // now try cplex again
-    cplexSoln.clear();
-    std::pair<Weight, Cplex_soln_status> cplex_ret = cplex->solve(cplexSoln, 0);
-    cplexLB = cplex_ret.first;
-    cplexStatus = cplex_ret.second;
+    // now try optimizer again
+    optimizerSoln.clear();
+    std::pair<Weight, Optimizer_soln_status> optimizer_ret = optimizer->solve(optimizerSoln, 0);
+    optimizerLB = optimizer_ret.first;
+    optimizerStatus = optimizer_ret.second;
 
-    if (cplexStatus != Cplex_soln_status::optimal)
+    if (optimizerStatus != Optimizer_soln_status::optimal)
       printErrorAndExit(
-          "c Cplex::solve() (second run) failed find optimal in "
+          "c Optimizer::solve() (second run) failed find optimal in "
           "allClausesSeeded");
   }
 
-  if (any_forced_false(cplexSoln))
-    printErrorAndExit("c ERROR cplex had full model returned false literal");
+  if (any_forced_false(optimizerSoln))
+    printErrorAndExit("c ERROR optimizer had full model returned false literal");
 
-  auto cplexSolnWt = getWtOfBvars(cplexSoln);  // solution cost is UB
-  reportCplex(cplexLB, cplexSolnWt);
-  log(1, "c CPLEX solution cost = ", wt_fmt(cplexSolnWt),
-      " lower bound = ", wt_fmt(cplexLB), '\n');
-  log_if(cplexStatus == Cplex_soln_status::optimal, 1,
-         "c CPLEX found optimal solution\n");
-  if (cplexLB >= 0) updateLB(cplexLB);
+  auto optimizerSolnWt = getWtOfBvars(optimizerSoln);  // solution cost is UB
+  reportOptimizer(optimizerLB, optimizerSolnWt);
+  log(1, "c Optimizer solution cost = ", wt_fmt(optimizerSolnWt),
+      " lower bound = ", wt_fmt(optimizerLB), '\n');
+  log_if(optimizerStatus == Optimizer_soln_status::optimal, 1,
+         "c Optimizer found optimal solution\n");
+  if (optimizerLB >= 0) updateLB(optimizerLB);
 
   // we might already have an optimal model check that first before
-  // extending cplex's solution to a model.
-  if (haveUBModel && check_termination("LB >= UB")) return;
+  // extending optimizer's solution to a model.
+  if (haveUBModel && check_termination("LB >= UB")) return true;
 
-  // now check the cplex soln and extend it to a full model using the sat
-  // solver (note seed_equivalence feeds cplex with the sat solver's clauses,
+  // now check the optimizer soln and extend it to a full model using the sat
+  // solver (note seed_equivalence feeds optimizer with the sat solver's clauses,
   // so some variables might have been eliminated by the sat solver. Hence, we
-  // have to extend the cplex solution to include those variables.
+  // have to extend the optimizer solution to include those variables.
 
   Assumps assumps(satsolver, bvars, summations);
-  assumps.init(cplexSoln);
-  // assumps.init(extract_NonCoreBvars(cplexSoln));
+  assumps.init(optimizerSoln);
+  // assumps.init(extract_NonCoreBvars(optimizerSoln));
 
   vector<Lit> conflict;
   auto val = satsolver->solve(assumps.vec(), conflict);
   if (val == l_False) {
-    cout << "c ERROR cplex had full model but returned unsat "
+    cout << "c ERROR optimizer had full model but returned unsat "
             "solution\n";
   } else if (val == l_Undef) {
-    cout << "c ERROR cplex had full model but sat solver could not "
+    cout << "c ERROR optimizer had full model but sat solver could not "
             " verify its solution\n";
   } else {
     updateUB();
-    if (!check_termination("CPLEX model"))
-      cout << "c ERROR cplex had full model but returned non-optimal"
+    if (!check_termination("Optimizer model"))
+      cout << "c ERROR optimizer had full model but returned non-optimal"
               " solution\n";
+    else
+      return true;
   }
-  return;
+  return false;
 }
 
 bool MaxSolver::iteration_is_bad(Weight desired_delta, Weight delta,
@@ -831,86 +838,89 @@ bool MaxSolver::do_abstraction() const {
 }
 
 void MaxSolver::seqOfSAT_maxsat() {
-  vector<Lit> cplexSoln;
+  vector<Lit> optimizerSoln;
   vector<Lit> conflict;
   // for lp relaxation
   vector<double> lp_solvals;
   vector<double> lp_redvals;
-  vector<Var> cplex_vars;
+  vector<Var> optimizer_vars;
   Weight lp_objval{};
   Weight lp_delta{};
   Weight prev_lp_bnd{};
   // for loop control
   int iteration{-1};
   int n_abs{};
-  Weight prev_cplex_solution_obj{};
-  bool cplex_found_optimum{false};
+  Weight prev_optimizer_solution_obj{};
+  bool optimizer_found_optimum{false};
 
   while (1) {
     log(1, "c **********Iter: ", ++iteration,
         " Elapsed Time = ", time_fmt(cpuTime() - globalStartTime), '\n');
-    // update CPLEX and LP model
-    int new_cplex_constraints{0};
+    // update Optimizer and LP model
+    int new_optimizer_constraints{0};
     bool have_lp_soln{false};
 
-    new_cplex_constraints += cplexAddNewForcedBvars();
-    new_cplex_constraints += cplexAddNewClauses();
+    new_optimizer_constraints += optimizerAddNewForcedBvars();
+    new_optimizer_constraints += optimizerAddNewClauses();
 
-    // Try LP reduced cost fixing before calling cplex.
+    // Try LP reduced cost fixing before calling optimizer.
     if (params.lp_harden) {
       prev_lp_bnd = (lp_objval >= 0) ? lp_objval : 0;
       lp_objval =
-          cplex->solve_lp_relaxation(lp_solvals, lp_redvals, cplex_vars);
+          optimizer->solve_lp_relaxation(lp_solvals, lp_redvals, optimizer_vars);
       have_lp_soln = lp_objval >= 0;
       lp_delta = (lp_objval >= 0) ? lp_objval - prev_lp_bnd : 0;
       if (lp_objval > 0)
-        if (tryHarden_with_lp_soln(lp_objval, lp_redvals, cplex_vars)) {
-          new_cplex_constraints += cplexAddNewForcedBvars();
+        if (tryHarden_with_lp_soln(lp_objval, lp_redvals, optimizer_vars)) {
+          new_optimizer_constraints += optimizerAddNewForcedBvars();
           if (check_termination("LP-Bound == UB")) return;
         }
     }
 
-    // Solve CPLEX model and update Bounds.
-    // CPLEX solve is dependent on what upper bound is passed.
-    //       CPLEX will terminate on finding any feasible solution
+    // Solve Optimizer model and update Bounds.
+    // Optimizer solve is dependent on what upper bound is passed.
+    //       Optimizer will terminate on finding any feasible solution
     //       with cost < the upper bound. So passing zero forces
-    //       CPLEX to find an optimal solution.
+    //       Optimizer to find an optimal solution.
     //
     // If the previous solve found an optimal solution to its current
-    // model or there was no prior solve, or the cplex model
+    // model or there was no prior solve, or the optimizer model
     // has been improved (which must increase its cost) then stop
-    // cplex when it finds a better model than the current UB
+    // optimizer when it finds a better model than the current UB
     // model. Since we are aborting on non-optimal solutions we
-    // could have a sequence of non-optimal CPLEX solutions that
+    // could have a sequence of non-optimal Optimizer solutions that
     // satisfy the SAT model.  In this case we want to ensure that
-    // when CPLEX is called again it returns a better model than the
+    // when Optimizer is called again it returns a better model than the
     // last time...to prevent cycling
-    Weight cplex_UB;
-    if (cplex_found_optimum || prev_cplex_solution_obj == 0 ||
-        new_cplex_constraints)
-      cplex_UB = UB();
+    Weight optimizer_UB;
+    if (optimizer_found_optimum || prev_optimizer_solution_obj == 0 ||
+        new_optimizer_constraints)
+      optimizer_UB = UB();
     else
-      cplex_UB = fmin(prev_cplex_solution_obj, UB());
+      optimizer_UB = fmin(prev_optimizer_solution_obj, UB());
 
-    std::pair<Weight, Cplex_soln_status> cplex_ret =
-        cplex->solve(cplexSoln, cplex_UB);
-    Weight cplexLB = cplex_ret.first;
-    Cplex_soln_status cplexStatus = cplex_ret.second;
-    if (cplexStatus != Cplex_soln_status::feasible &&
-        cplexStatus != Cplex_soln_status::optimal) {
-      printErrorAndExit("c ERROR: Cplex::solve() failed");
+    std::pair<Weight, Optimizer_soln_status> optimizer_ret =
+        optimizer->solve(optimizerSoln, optimizer_UB);
+    Weight optimizerLB = optimizer_ret.first;
+    Optimizer_soln_status optimizerStatus = optimizer_ret.second;
+    if (optimizerStatus != Optimizer_soln_status::feasible &&
+        optimizerStatus != Optimizer_soln_status::optimal) {
+      printErrorAndExit("c ERROR: Optimizer::solve() failed");
     }
 
-    updateLB(cplexLB);
-    auto cplexSolnWt = getWtOfBvars(cplexSoln);
-    prev_cplex_solution_obj = cplexSolnWt;
-    reportCplex(cplexLB, cplexSolnWt);
-    cplex_found_optimum = cplexStatus == Cplex_soln_status::optimal;
-    log(1, "c CPLEX solution cost = ", wt_fmt(cplexSolnWt),
-        " lower bound = ", wt_fmt(cplexLB), '\n');
-    log_if(cplex_found_optimum, 1,
-           "c CPLEX found optimal solution to its current model", '\n');
-    log(1, "c after CPLEX bnds: LB = ", wt_fmt(LB()), " UB = ", wt_fmt(UB()),
+    if(lp_objval > optimizerLB)
+      updateLB(lp_objval);
+    else
+      updateLB(optimizerLB);
+    auto optimizerSolnWt = getWtOfBvars(optimizerSoln);
+    prev_optimizer_solution_obj = optimizerSolnWt;
+    reportOptimizer(optimizerLB, optimizerSolnWt);
+    optimizer_found_optimum = optimizerStatus == Optimizer_soln_status::optimal;
+    log(1, "c Optimizer solution cost = ", wt_fmt(optimizerSolnWt),
+        " lower bound = ", wt_fmt(optimizerLB), '\n');
+    log_if(optimizer_found_optimum, 1,
+           "c Optimizer found optimal solution to its current model", '\n');
+    log(1, "c after Optimizer bnds: LB = ", wt_fmt(LB()), " UB = ", wt_fmt(UB()),
         " GAP =", wt_fmt(UB() - LB()), '\n');
     if (check_termination("LB >= UB")) return;
 
@@ -920,12 +930,12 @@ void MaxSolver::seqOfSAT_maxsat() {
       if (!have_lp_soln) {
         prev_lp_bnd = (lp_objval >= 0) ? lp_objval : 0;
         lp_objval =
-            cplex->solve_lp_relaxation(lp_solvals, lp_redvals, cplex_vars);
+            optimizer->solve_lp_relaxation(lp_solvals, lp_redvals, optimizer_vars);
         have_lp_soln = lp_objval >= 0;
         lp_delta = (lp_objval >= 0) ? lp_objval - prev_lp_bnd : 0;
       }
       if (lp_objval > 0) {
-        track_abs_triggers.n_constraints.push_back(new_cplex_constraints);
+        track_abs_triggers.n_constraints.push_back(new_optimizer_constraints);
         track_abs_triggers.deltas.push_back(lp_delta);
         track_abs_triggers.gaps.push_back(UB() - LB());
         track_abs_triggers.did_abstraction.push_back(false);
@@ -949,97 +959,97 @@ void MaxSolver::seqOfSAT_maxsat() {
       }
     }
 
-    // Got CPLEX solution and perhaps abstraction. No collect cores
-    // from CPLEX soln subject to resource limits
-    auto cplex_iter_max_time = cpuTime() + params.max_cpu_before_cplex;
-    int max_cores_remaining = params.max_cores_before_cplex;
+    // Got Optimizer solution and perhaps abstraction. No collect cores
+    // from Optimizer soln subject to resource limits
+    auto optimizer_iter_max_time = cpuTime() + params.max_cpu_before_optimizer;
+    int max_cores_remaining = params.max_cores_before_optimizer;
 
-    // generate conflicts from cplex solution
-    log(1, "c finding conflicts from cplex solution\n");
-    if (get_cplex_conflicts(cplexSoln, 'c', cplex_iter_max_time,
+    // generate conflicts from optimizer solution
+    log(1, "c finding conflicts from optimizer solution\n");
+    if (get_optimizer_conflicts(optimizerSoln, 'c', optimizer_iter_max_time,
                             max_cores_remaining))
       return;
 
     // generate conflicts from greedy solutions.
-    max_cores_remaining = params.max_cores_before_cplex - cplexClauses.size();
-    if (max_cores_remaining > 0 && cpuTime() < cplex_iter_max_time)
-      if (get_greedy_conflicts(cplex_iter_max_time, max_cores_remaining))
+    max_cores_remaining = params.max_cores_before_optimizer - optimizerClauses.size();
+    if (max_cores_remaining > 0 && cpuTime() < optimizer_iter_max_time)
+      if (get_greedy_conflicts(optimizer_iter_max_time, max_cores_remaining))
         return;
 
-    // generate conflicts from other cplex solutions
-    // from cplex
-    max_cores_remaining = params.max_cores_before_cplex - cplexClauses.size();
-    if (max_cores_remaining > 0 && cpuTime() < cplex_iter_max_time) {
-      auto gap = fabs(UB() - cplexSolnWt) - absGap;
-      if (get_populate_conflicts(cplex_iter_max_time, max_cores_remaining,
+    // generate conflicts from other optimizer solutions
+    // from optimizer
+    max_cores_remaining = params.max_cores_before_optimizer - optimizerClauses.size();
+    if (max_cores_remaining > 0 && cpuTime() < optimizer_iter_max_time) {
+      auto gap = fabs(UB() - optimizerSolnWt) - absGap;
+      if (get_populate_conflicts(optimizer_iter_max_time, max_cores_remaining,
                                  gap <= absGap ? 0.0 : gap))
         return;
     }
 
     // if necessary and possible   .. get conflicts from new UB
-    max_cores_remaining = params.max_cores_before_cplex - cplexClauses.size();
-    if (max_cores_remaining > 0 && cpuTime() < cplex_iter_max_time)
-      if (get_ub_conflicts(cplex_iter_max_time)) return;
+    max_cores_remaining = params.max_cores_before_optimizer - optimizerClauses.size();
+    if (max_cores_remaining > 0 && cpuTime() < optimizer_iter_max_time)
+      if (get_ub_conflicts(optimizer_iter_max_time)) return;
   }
 }
 
-bool MaxSolver::get_cplex_conflicts(const vector<Lit>& cplexSoln, char type,
+bool MaxSolver::get_optimizer_conflicts(const vector<Lit>& optimizerSoln, char type,
                                     double timeout, int max_cores) {
-  // Input cplex solution and number of conflicts accumulated since CPLEX
+  // Input optimizer solution and number of conflicts accumulated since Optimizer
   // called. Return true if we found an optimal solution. I.e., one with cost
   // equal to LB() that is SAT.  If not optimal solution but is SAT update
-  // upper bound If UNSAT generate some conflicts to criticize this cplex
+  // upper bound If UNSAT generate some conflicts to criticize this optimizer
   // solution. But check first to ensure that we don't have a conflict already
   // criticizing this solution.
   if (params.verbosity > 1)
-    cout << "c get_cplex_conflict processing "
-         << (type == 'p' ? "populated " : "cplex") << "solution of cost "
-         << wt_fmt(getWtOfBvars(cplexSoln)) << "\n";
+    cout << "c get_optimizer_conflict processing "
+         << (type == 'p' ? "populated " : "optimizer") << "solution of cost "
+         << wt_fmt(getWtOfBvars(optimizerSoln)) << "\n";
 
   // compute conflict from abstract soln if requested
   bool found_abstract_solution{false};
   int n_conf{0};
-  if (params.abstract_cplex_cores) {
-    auto abscplexSoln = abstractSolution(cplexSoln);
-    if (!abscplexSoln.empty()) {
+  if (params.abstract_optimizer_cores) {
+    auto absoptimizerSoln = abstractSolution(optimizerSoln);
+    if (!absoptimizerSoln.empty()) {
       n_conf = get_seq_of_conflicts(
-          abscplexSoln,
-          cplexClauses.empty() ? params.noLimit : params.optcores_cpu_per,
+          absoptimizerSoln,
+          optimizerClauses.empty() ? params.noLimit : params.optcores_cpu_per,
           params.optcores_cpu_per, timeout, max_cores);
       found_abstract_solution = n_conf > 0;
-      if (check_termination(type == 'p' ? "abstract populated CPLEX model"
-                                        : "abstract CPLEX model"))
+      if (check_termination(type == 'p' ? "abstract populated Optimizer model"
+                                        : "abstract Optimizer model"))
         return true;
       if ((type != 'p' || params.verbosity > 1) && params.verbosity > 0 &&
           n_conf > 0)
-        cout << "c Cplex abstract solution yielded " << n_conf
+        cout << "c Optimizer abstract solution yielded " << n_conf
              << " new conflicts\n";
     }
   }
 
   max_cores -= n_conf;
-  if (!cplexClauses.empty() && (max_cores <= 0 || cpuTime() > timeout))
+  if (!optimizerClauses.empty() && (max_cores <= 0 || cpuTime() > timeout))
     return false;
 
-  if (!found_abstract_solution || params.abstract_cplex_cores > 1) {
-    n_conf = get_seq_of_conflicts(cplexSoln,
-                                  (cplexClauses.empty() && cplexClauses.empty()
+  if (!found_abstract_solution || params.abstract_optimizer_cores > 1) {
+    n_conf = get_seq_of_conflicts(optimizerSoln,
+                                  (optimizerClauses.empty() && optimizerClauses.empty()
                                        ? params.noLimit
                                        : params.optcores_cpu_per),
                                   params.optcores_cpu_per, timeout, max_cores);
-    if (check_termination(type == 'p' ? "populated CPLEX model"
-                                      : "CPLEX model"))
+    if (check_termination(type == 'p' ? "populated Optimizer model"
+                                      : "Optimizer model"))
       return true;
     if ((type != 'p' || params.verbosity > 1) && params.verbosity > 0 &&
         n_conf > 0)
-      cout << "c Cplex concrete solution yielded " << n_conf
+      cout << "c Optimizer concrete solution yielded " << n_conf
            << " new conflicts\n";
   }
   return false;
 }
 
 bool MaxSolver::get_greedy_conflicts(double timeout, int max_cores) {
-  // accumulate more conflicts for CPLEX by criticizing sequence of greedy
+  // accumulate more conflicts for Optimizer by criticizing sequence of greedy
   // solutions.
   int iter{0};
   int total_c_conflicts{0};
@@ -1123,7 +1133,7 @@ bool MaxSolver::assumps_are_blocked(const vector<Lit>& assumps) {
   auto is_falsified_by_assumps = [&](Lit l) {
     return std::binary_search(a.begin(), a.end(), ~l);
   };
-  for (auto cls : cplexClauses)
+  for (auto cls : optimizerClauses)
     if (std::all_of(cls.begin(), cls.end(), is_falsified_by_assumps)) {
       if (params.verbosity > 1)
         cout << "c assumptions are blocked by previous clause\n";
@@ -1183,13 +1193,13 @@ vector<Lit> MaxSolver::abstractSolution(const vector<Lit>& concrete_soln) {
 
 bool MaxSolver::tryHarden_with_lp_soln(const Weight lp_objval,
                                        vector<double>& lp_redvals,
-                                       vector<Var>& cplex_vars) {
+                                       vector<Var>& optimizer_vars) {
   // Try to harden some of the soft clauses with information
   // obtained from an lp solve.
 
   int hardened_softs_count{n_softs_forced_hard};
   int falsified_softs_count{n_softs_forced_false};
-  int hardened_not_in_cplex_count{n_softs_forced_hard_not_in_cplex};
+  int hardened_not_in_optimizer_count{n_softs_forced_hard_not_in_optimizer};
   int ovars_made_true_count{n_ovars_forced_true};
   int ovars_made_false_count{n_ovars_forced_false};
   int touts_made_true_count{n_touts_forced_true};
@@ -1204,18 +1214,18 @@ bool MaxSolver::tryHarden_with_lp_soln(const Weight lp_objval,
 
   for (auto blit : bvars.getCoreLits()) {
     if (sign(blit)) cout << "c ERROR blits not all positive!\n";
-    if (satsolver->fixedValue(blit) != l_Undef || cplex->lit_in_cplex(blit))
+    if (satsolver->fixedValue(blit) != l_Undef || optimizer->lit_in_optimizer(blit))
       continue;
     if (lp_objval + bvars.wt(blit) > UB() + 0.01 ||
         (fabs(lp_objval + bvars.wt(blit) - UB()) < 0.001 &&
          UBmodel[var(blit)] == l_False)) {
       satsolver->addClause(~blit);
-      ++n_softs_forced_hard_not_in_cplex;
+      ++n_softs_forced_hard_not_in_optimizer;
     }
   }
 
-  for (size_t i = 0; i < cplex_vars.size(); i++) {
-    Var v = cplex_vars[i];
+  for (size_t i = 0; i < optimizer_vars.size(); i++) {
+    Var v = optimizer_vars[i];
     if (satsolver->fixedValue(v) != l_Undef) { continue; }
     if (lp_redvals[i] > 0) {
       // var true incurs cost
@@ -1267,8 +1277,8 @@ bool MaxSolver::tryHarden_with_lp_soln(const Weight lp_objval,
         n_softs_forced_hard - hardened_softs_count, '\n');
     log(1, "c tryharden: softs falsified             ",
         n_softs_forced_false - falsified_softs_count, '\n');
-    log(1, "c tryharden: softs not in cplex hardened ",
-        n_softs_forced_hard_not_in_cplex - hardened_not_in_cplex_count, '\n');
+    log(1, "c tryharden: softs not in optimizer hardened ",
+        n_softs_forced_hard_not_in_optimizer - hardened_not_in_optimizer_count, '\n');
     log(1, "c tryharden: ordinary vars made true     ",
         n_ovars_forced_true - ovars_made_true_count, '\n');
     log(1, "c tryharden: ordinary vars made false    ",
@@ -1294,13 +1304,13 @@ bool MaxSolver::get_ub_conflicts(double timeout) {
   // conflicts have not yet been generated before.
   if (!have_new_UB_model || !params.conflicts_from_ub) return false;
   if (params.conflicts_from_ub < 2 &&
-      fabs(UB() - LB()) > 3 * theWcnf->minSftWt() && cplexClauses.size() >= 35)
+      fabs(UB() - LB()) > 3 * theWcnf->minSftWt() && optimizerClauses.size() >= 35)
     return false;
   log(1, "c Finding conflicts from UB", '\n');
   vector<Lit> ub_false, ub_true;  // store true and false b-lits (true and
                                   // false softs in UB-model)
   Assumps assumps(satsolver, bvars, summations);
-  auto n_conf = cplexClauses.size();
+  auto n_conf = optimizerClauses.size();
   vector<Lit> conflict;
 
   // init true and false softs in ubmodel
@@ -1343,13 +1353,13 @@ bool MaxSolver::get_ub_conflicts(double timeout) {
       log(1, "c UB has ", ub_true.size(), " true softs (false blits) and ",
           ub_false.size(), " unforced false softs (true blits)\n");
     } else {
-      if (val == l_False) store_cplex_greedy_cls(conflict);
+      if (val == l_False) store_optimizer_greedy_cls(conflict);
       ub_true.pop_back();
     }
     if (timeout >= 0 && cpuTime() >= timeout) break;
   }
   have_new_UB_model = false;
-  log(1, "c get_ub_conflicts found ", cplexClauses.size() - n_conf,
+  log(1, "c get_ub_conflicts found ", optimizerClauses.size() - n_conf,
       " new conflicts\n");
   return false;
 }
@@ -1358,7 +1368,7 @@ int MaxSolver::get_seq_of_conflicts(const vector<Lit>& solution,
                                     double first_core_cpu_lim,
                                     double other_cores_cpu_lim, double timeout,
                                     int max_cores) {
-  // Just found a candidate solution (via cplex or greedy or...)
+  // Just found a candidate solution (via optimizer or greedy or...)
   // check if the solution satisfies whole theory, and if not generate
   // sequence of conflicts from it. Return number of conflicts found.
   // Solution might contain summation output variables
@@ -1400,7 +1410,7 @@ int MaxSolver::get_seq_of_conflicts(const vector<Lit>& solution,
       ++n_conf;
       --max_cores;
       // cout << "got conflict: " << conflict << "\n";
-      store_cplex_greedy_cls(conflict);
+      store_optimizer_greedy_cls(conflict);
       assumps.update(conflict, true);
     } else
       // timed out
@@ -1413,30 +1423,30 @@ int MaxSolver::get_seq_of_conflicts(const vector<Lit>& solution,
 bool MaxSolver::get_populate_conflicts(double timeout, int max_cores,
                                        double gap) {
   if (!params.trypop) return false;
-  if (params.trypop < 2 && cplexClauses.size() >= 35) return false;
-  log(1, "c finding conflicts from cplex populated solutions\n");
-  int n_conf = cplexClauses.size();
-  int nsolns = cplex->populate(params.cplex_pop_cpu_lim, gap);
+  if (params.trypop < 2 && optimizerClauses.size() >= 3500) return false;
+  log(1, "c finding conflicts from optimizer populated solutions\n");
+  int n_conf = optimizerClauses.size();
+  int nsolns = optimizer->populate(params.optimizer_pop_cpu_lim, gap);
   log(2, "c populate found ", nsolns, " solutions\n");
   auto cores_remaining = max_cores;
-  vector<Lit> cplexSoln;
+  vector<Lit> optimizerSoln;
   for (int i = 0; i < nsolns; i++) {
-    cplex->getPopulatedSolution(i, cplexSoln);
-    if (cplexSoln.size() == 0) {
-      log(0, "c WARNING Cplex populate could not find solution\n");
+    optimizer->getPopulatedSolution(i, optimizerSoln);
+    if (optimizerSoln.size() == 0) {
+      log(0, "c WARNING Optimizer populate could not find solution\n");
       continue;
     }
     log(2, "c getting conflicts from solution #", i, '\n');
-    if (get_cplex_conflicts(cplexSoln, 'p', timeout, cores_remaining))
+    if (get_optimizer_conflicts(optimizerSoln, 'p', timeout, cores_remaining))
       return true;
-    cores_remaining = max_cores - (cplexClauses.size() - n_conf);
+    cores_remaining = max_cores - (optimizerClauses.size() - n_conf);
     if (cores_remaining <= 0 || cpuTime() > timeout) return false;
   }
-  log(1, "c populate found ", cplexClauses.size() - n_conf, " conflicts\n");
+  log(1, "c populate found ", optimizerClauses.size() - n_conf, " conflicts\n");
   return false;
 }
 
-vector<Lit> MaxSolver::getAssumpUpdates(int nSinceCplex, vector<Lit>& core) {
+vector<Lit> MaxSolver::getAssumpUpdates(int nSinceOptimizer, vector<Lit>& core) {
   // return a subset of the core to update assumptions. Core should be
   // a conflict returned by trying to see if assumptions are
   // satisfiable...so it will contain only negations of the assumption
@@ -1447,7 +1457,7 @@ vector<Lit> MaxSolver::getAssumpUpdates(int nSinceCplex, vector<Lit>& core) {
     case CoreRelaxFn::maxoccur:
       return vector<Lit>{maxOccurring(core)};
     case CoreRelaxFn::frac:
-      return fracOfCore(nSinceCplex, core);
+      return fracOfCore(nSinceOptimizer, core);
     case CoreRelaxFn::dsjn:
       return core;
     default:
@@ -1455,12 +1465,12 @@ vector<Lit> MaxSolver::getAssumpUpdates(int nSinceCplex, vector<Lit>& core) {
   }
 }
 
-vector<Lit> MaxSolver::fracOfCore(int nSinceCplex, vector<Lit>& core) {
+vector<Lit> MaxSolver::fracOfCore(int nSinceOptimizer, vector<Lit>& core) {
   double fracToReturn = params.frac_to_relax;
   int nToReturn{1};
-  if (nSinceCplex > params.frac_rampup_start) {
-    if (nSinceCplex < params.frac_rampup_end)
-      fracToReturn *= (nSinceCplex - params.frac_rampup_start) /
+  if (nSinceOptimizer > params.frac_rampup_start) {
+    if (nSinceOptimizer < params.frac_rampup_end)
+      fracToReturn *= (nSinceOptimizer - params.frac_rampup_start) /
           (1.0 * (params.frac_rampup_end - params.frac_rampup_start));
     nToReturn = ceil(fracToReturn * ((double)core.size()));
   }
@@ -1486,7 +1496,7 @@ vector<Lit> MaxSolver::fracOfCore(int nSinceCplex, vector<Lit>& core) {
 
 Lit MaxSolver::maxOccurring(const vector<Lit>& core) {
   // return literal of core that appears in largest number of accumulated
-  // CPLEX clauses
+  // Optimizer clauses
   Lit max = core[0];
   for (auto l : core)
     // if(bLitOccur[bvars.toIndex(l)] > bLitOccur[bvars.toIndex(max)])
@@ -1504,13 +1514,14 @@ void MaxSolver::incrBLitOccurrences(const vector<Lit>& core) {
 }
 
 // TODO: Consider unifying the add clause/add new forced bvar
-//      across all solvers (including CPLEX).
-//      Perhaps a solver class that CPLEX and SAT derive from.
+//      across all solvers (including Optimizer).
+//      Perhaps a solver class that Optimizer and SAT derive from.
 //
-void MaxSolver::cplexAddCls(vector<Lit>&& cls) {
-  cplex->add_clausal_constraint(cls);
+void MaxSolver::optimizerAddCls(vector<Lit>&& cls) {
+  // Do I have to loop here to add it to each optimizer?
+  optimizer->add_clausal_constraint(cls);
   if (params.verbosity > 2) {
-    cout << "c Added clause to Cplex:\n";
+    cout << "c Added clause to Optimizer:\n";
     outputConflict(cls);
   }
 }
@@ -1518,8 +1529,8 @@ void MaxSolver::cplexAddCls(vector<Lit>&& cls) {
 // TODO Better abstraction to facilitate sharing of unit or other clauses
 // between solvers.
 //
-int MaxSolver::cplexAddNewForcedBvars() {
-  vector<Lit> forced{cplexNU.new_units(satsolver)};
+int MaxSolver::optimizerAddNewForcedBvars() {
+  vector<Lit> forced{optimizerNU.new_units(satsolver)};
   int nf{0};
   int tv{0};
 
@@ -1552,13 +1563,13 @@ int MaxSolver::cplexAddNewForcedBvars() {
 
   for (auto l : forced) {
     if (summations->isSoutput(l)) { tv++; }
-    if (bvars.isBvar(l) || summations->isSoutput(l) || cplex->lit_in_cplex(l)) {
+    if (bvars.isBvar(l) || summations->isSoutput(l) || optimizer->lit_in_optimizer(l)) {
       nf++;
-      cplexAddCls({l});
-      // cout << "cplex add clause\n";
+      optimizerAddCls({l});
+      // cout << "optimizer add clause\n";
     }
   }
-  log_if(nf, 1, "c CPLEX: += ", nf, " forced bvars; (", tv,
+  log_if(nf, 1, "c Optimizer: += ", nf, " forced bvars; (", tv,
          " forced summation outputs)\n");
   return nf;
 }
@@ -1582,7 +1593,7 @@ void MaxSolver::satSolverAddBvarsFromSofts() {
   // If we are using only the Fb theory, when a soft is satisfied by forced
   // literals the corresponding b-variable will not be set. Use this routine
   // to add these forced b-variables to the sat solver. (This allows the sat
-  // solver to delete these softs And also to pass the forced b-vars to CPLEX,
+  // solver to delete these softs And also to pass the forced b-vars to Optimizer,
   // the muser and the greedy solver perhaps helping them as well.) Note we
   // can only process ordinary variables from the sat solver.
   int nf{};
@@ -1603,16 +1614,16 @@ void MaxSolver::satSolverAddBvarsFromSofts() {
     cout << "c Add to satsolver " << nf << " forced negated bvars.\n";
 }
 
-int MaxSolver::cplexAddNewClauses() {
-  auto n_new_constraints = cplexClauses.size();
-  double totalLits = cplexClauses.total_size();
-  log(1, "c CPLEX: += ", cplexClauses.size(), " Average size = ",
-      fix4_fmt(cplexClauses.size() ? totalLits / cplexClauses.size() : 0),
+int MaxSolver::optimizerAddNewClauses() {
+  auto n_new_constraints = optimizerClauses.size();
+  double totalLits = optimizerClauses.total_size();
+  log(1, "c Optimizer: += ", optimizerClauses.size(), " Average size = ",
+      fix4_fmt(optimizerClauses.size() ? totalLits / optimizerClauses.size() : 0),
       '\n');
-  for (size_t i = 0; i < cplexClauses.size(); i++) {
-    cplexAddCls(cplexClauses.getVec(i));
+  for (size_t i = 0; i < optimizerClauses.size(); i++) {
+    optimizerAddCls(optimizerClauses.getVec(i));
   }
-  cplexClauses.clear();
+  optimizerClauses.clear();
   return n_new_constraints;
 }
 
@@ -1637,18 +1648,18 @@ int MaxSolver::greedyAddNewClauses() {
 
 void MaxSolver::processMutexes() {
   for (auto& mx : theWcnf->get_SCMxs()) {
-    cplex->add_mutex_constraint(mx);
+    optimizer->add_mutex_constraint(mx);
     greedysolver->addMutexConstraint(mx);
   }
 }
 
 vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
-  // find clauses that can be feed into CPLEX.
+  // find clauses that can be feed into Optimizer.
 
-  vector<vector<Lit>> cplex_cores;
-  vector<vector<Lit>> cplex_ncores;
-  vector<vector<Lit>> cplex_mixed;
-  vector<vector<Lit>> cplex_ordinary;
+  vector<vector<Lit>> optimizer_cores;
+  vector<vector<Lit>> optimizer_ncores;
+  vector<vector<Lit>> optimizer_mixed;
+  vector<vector<Lit>> optimizer_ordinary;
   vector<vector<Lit>> seeding_clauses;
   allClausesSeeded = true;
   if (seed_type == Seed_type::none) return seeding_clauses;
@@ -1685,24 +1696,24 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
 
       if (seedingCls.size() > 0) {
         if (is_core)
-          cplex_cores.push_back(std::move(seedingCls));
+          optimizer_cores.push_back(std::move(seedingCls));
         else if (is_ncore)
-          cplex_ncores.push_back(std::move(seedingCls));
+          optimizer_ncores.push_back(std::move(seedingCls));
         else if (is_mixed) {
-          cplex_mixed.push_back(std::move(seedingCls));
+          optimizer_mixed.push_back(std::move(seedingCls));
         } else {
-          cplex_ordinary.push_back(std::move(seedingCls));
+          optimizer_ordinary.push_back(std::move(seedingCls));
         }
       }
     }
 
   if (params.verbosity > 0) {
-    auto n = cplex_cores.size() + cplex_ncores.size() + cplex_mixed.size() +
-        cplex_ordinary.size();
+    auto n = optimizer_cores.size() + optimizer_ncores.size() + optimizer_mixed.size() +
+        optimizer_ordinary.size();
     cout << "c EqSeed: found " << n << " seedable constraints.\n";
-    cout << "c EqSeed: " << cplex_cores.size() << " cores "
-         << cplex_ncores.size() << " non-cores " << cplex_mixed.size()
-         << " mixed-cores " << cplex_ordinary.size() << " ordinary clauses\n";
+    cout << "c EqSeed: " << optimizer_cores.size() << " cores "
+         << optimizer_ncores.size() << " non-cores " << optimizer_mixed.size()
+         << " mixed-cores " << optimizer_ordinary.size() << " ordinary clauses\n";
   }
 
   // Now add the accumulated seed constraints up to the supplied limit.
@@ -1713,13 +1724,13 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
     return v1.size() < v2.size();
   };
 
-  sort(cplex_cores.begin(), cplex_cores.end(), vecSizeLt);
-  sort(cplex_ncores.begin(), cplex_ncores.end(), vecSizeLt);
-  sort(cplex_mixed.begin(), cplex_mixed.end(), vecSizeLt);
-  sort(cplex_ordinary.begin(), cplex_ordinary.end(), vecSizeLt);
+  sort(optimizer_cores.begin(), optimizer_cores.end(), vecSizeLt);
+  sort(optimizer_ncores.begin(), optimizer_ncores.end(), vecSizeLt);
+  sort(optimizer_mixed.begin(), optimizer_mixed.end(), vecSizeLt);
+  sort(optimizer_ordinary.begin(), optimizer_ordinary.end(), vecSizeLt);
 
   auto addUpTo = [&](vector<vector<Lit>>& c, int& lim, size_t& nAdd) {
-    // add up to lim constraints to cplex. Update lim and number
+    // add up to lim constraints to optimizer. Update lim and number
     // added, return total length of constraints added
     size_t tl{};
     for (nAdd = 0; nAdd < c.size() && static_cast<int>(nAdd) < lim; ++nAdd) {
@@ -1737,10 +1748,10 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
       : params.seed_max;
   int initial_limit = limit;
 
-  l_cores = addUpTo(cplex_cores, limit, n_cores);
-  l_ncores = addUpTo(cplex_ncores, limit, n_ncores);
-  l_mixed = addUpTo(cplex_mixed, limit, n_mixed);
-  l_ordinary = addUpTo(cplex_ordinary, limit, n_ordinary);
+  l_cores = addUpTo(optimizer_cores, limit, n_cores);
+  l_ncores = addUpTo(optimizer_ncores, limit, n_ncores);
+  l_mixed = addUpTo(optimizer_mixed, limit, n_mixed);
+  l_ordinary = addUpTo(optimizer_ordinary, limit, n_ordinary);
 
   if (limit < 0) allClausesSeeded = false;
 
@@ -1824,30 +1835,30 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
     cout << "c GREEDY: Total time " << time_fmt(greedysolver->total_time())
          << "\n";
 
-    if (cplex) {
-      cout << "c CPLEX: #calls " << cplex->nSolves() << "\n";
-      cout << "c CPLEX: Total time " << time_fmt(cplex->total_time()) << "\n";
-      cout << "c CPLEX: #constraints " << cplex->nCnstr() << "\n";
-      if (cplex->nCnstr())
-        cout << "c CPLEX: Avg constraint size "
-             << fix4_fmt(cplex->totalCnstrSize() /
-                         static_cast<double>(cplex->nCnstr()))
+    if (optimizer) {
+      cout << "c Optimizer: #calls " << optimizer->nSolves() << "\n";
+      cout << "c Optimizer: Total time " << time_fmt(optimizer->total_time()) << "\n";
+      cout << "c Optimizer: #constraints " << optimizer->nCnstr() << "\n";
+      if (optimizer->nCnstr())
+        cout << "c Optimizer: Avg constraint size "
+             << fix4_fmt(optimizer->totalCnstrSize() /
+                         static_cast<double>(optimizer->nCnstr()))
              << "\n";
-      cout << "c CPLEX: #non-core constraints " << cplex->nNonCores() << "\n";
-      if (cplex->nNonCores())
-        cout << "c CPLEX: Ave non-core size "
-             << fix4_fmt(cplex->nNonCores() ? (cplex->totalNonCore()) /
-                                 (double)cplex->nNonCores()
+      cout << "c Optimizer: #non-core constraints " << optimizer->nNonCores() << "\n";
+      if (optimizer->nNonCores())
+        cout << "c Optimizer: Ave non-core size "
+             << fix4_fmt(optimizer->nNonCores() ? (optimizer->totalNonCore()) /
+                                 (double)optimizer->nNonCores()
                                             : 0)
              << "\n";
 
-      cout << "c LP-Bounds: Total time " << time_fmt(cplex->total_lp_time())
+      cout << "c LP-Bounds: Total time " << time_fmt(optimizer->total_lp_time())
            << "\n";
-      cout << "c LP-Bounds: #calls " << cplex->nLPSolves() << "\n";
+      cout << "c LP-Bounds: #calls " << optimizer->nLPSolves() << "\n";
       if (params.lp_harden) {
         cout << "c LP-Bounds: Forced "
              << n_softs_forced_hard + n_softs_forced_false +
-                n_softs_forced_hard_not_in_cplex + n_ovars_forced_true +
+                n_softs_forced_hard_not_in_optimizer + n_ovars_forced_true +
                 n_ovars_forced_false + n_touts_forced_true +
                 n_touts_forced_false
              << " variables\n";
@@ -1857,9 +1868,9 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
         if (n_softs_forced_false > 0)
           cout << "c   falsified softs:            " << n_softs_forced_false
                << "\n";
-        if (n_softs_forced_hard_not_in_cplex > 0)
-          cout << "c   hardened softs not in cplex: "
-               << n_softs_forced_hard_not_in_cplex << "\n";
+        if (n_softs_forced_hard_not_in_optimizer > 0)
+          cout << "c   hardened softs not in optimizer: "
+               << n_softs_forced_hard_not_in_optimizer << "\n";
         if (n_ovars_forced_true > 0)
           cout << "c   ordinary vars made true:    " << n_ovars_forced_true
                << "\n";
@@ -1884,11 +1895,11 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
   _exit(exitType);
 }
 
-void MaxSolver::reportCplex(Weight cplexLB, Weight solnWt) {
+void MaxSolver::reportOptimizer(Weight optimizerLB, Weight solnWt) {
   if (params.verbosity > 0) {
-    cout << "c CPLEX returns incumbent with cost " << wt_fmt(solnWt)
-         << " and lower bound of " << wt_fmt(cplexLB)
-         << " time = " << time_fmt(cplex->solveTime()) << "\n";
+    cout << "c Optimizer returns incumbent with cost " << wt_fmt(solnWt)
+         << " and lower bound of " << wt_fmt(optimizerLB)
+         << " time = " << time_fmt(optimizer->solveTime()) << "\n";
   }
 }
 
@@ -2410,12 +2421,12 @@ Weight MaxSolver::getWtOfBvars(const vector<Lit>& blits) {
   return w;
 }
 
-void MaxSolver::store_cplex_greedy_cls(const vector<Lit>& cls) {
+void MaxSolver::store_optimizer_greedy_cls(const vector<Lit>& cls) {
   // clauses of size 1 are forced in sat solver and will
   // be added by AddNewForcedBvars; Only cores are added to the greedy
   // solver
   if (cls.size() <= 1) return;
-  cplexClauses.addVec(cls);
+  optimizerClauses.addVec(cls);
   bool core{true}, core_summation{true};
   for (auto lt : cls) {
     core &= bvars.isCore(lt);

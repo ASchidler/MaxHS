@@ -57,7 +57,7 @@ bool Cplex::init_env() {
   }
   cout << "c Using IBM CPLEX version " << CPXXversion(env)
        << " under IBM's Academic Initiative licencing program\n";
-  if (params.cplex_output &&
+  if (params.optimizer_output &&
       (status = CPXXsetintparam(env, CPX_PARAM_SCRIND, CPX_ON)))
     cout << "c WARNING. failure to turn on CPLEX screen indicator, error "
          << status << "\n";
@@ -67,22 +67,22 @@ bool Cplex::init_env() {
     processError(status, false, "Could not set CPLEX relative gap");
   if (status = CPXXsetintparam(env, CPX_PARAM_CLOCKTYPE, 1))
     processError(status, false, "Could not set CPLEX CLOCKTYPE");
-  if (status = CPXXsetintparam(env, CPX_PARAM_THREADS, params.cplex_threads))
+  if (status = CPXXsetintparam(env, CPX_PARAM_THREADS, params.optimizer_threads))
     processError(status, false, "Could not set CPLEX global threads");
-  if (status = CPXXsetintparam(env, CPX_PARAM_DATACHECK, params.cplex_data_chk))
+  if (status = CPXXsetintparam(env, CPX_PARAM_DATACHECK, params.optimizer_data_chk))
     processError(status, false, "Could not set CPLEX Data Check");
   if (status = CPXXsetintparam(env, CPX_PARAM_MIPEMPHASIS,
                                CPX_MIPEMPHASIS_OPTIMALITY))
     processError(status, false, "Could not set CPLEX Optimality Emphasis");
   if (status =
-          CPXXsetintparam(env, CPX_PARAM_POPULATELIM, params.cplex_pop_nsoln))
+          CPXXsetintparam(env, CPX_PARAM_POPULATELIM, params.optimizer_pop_nsoln))
     processError(status, false, "Could not set CPLEX Population limit");
   if (status = CPXXsetintparam(env, CPX_PARAM_SOLNPOOLCAPACITY,
-                               params.cplex_pop_nsoln))
+                               params.optimizer_pop_nsoln))
     processError(status, false, "Could not set CPLEX Solution Pool limit");
   if (status = CPXXsetintparam(env, CPX_PARAM_SOLNPOOLINTENSITY, 2))
     processError(status, false, "Could not set CPLEX Solution Pool limit");
-  if (params.cplex_tune) {
+  if (params.optimizer_tune) {
     cout << "c Using cplex tune parameters\n";
     if (status = CPXXsetintparam(env, CPX_PARAM_MIPEMPHASIS,
                                  CPX_MIPEMPHASIS_BALANCED))
@@ -103,7 +103,7 @@ bool Cplex::init_env() {
 
 Cplex::Cplex(Bvars& b, SumManager* s, vector<lbool>& ubmodelsofts,
              vector<lbool>& ubmodel, bool integerWts,
-             Cplex_solver_type solver_type)
+             Optimizer_solver_type solver_type)
     : bvars(b),
       summations(s),
       ubModelSofts(ubmodelsofts),
@@ -115,7 +115,7 @@ Cplex::Cplex(Bvars& b, SumManager* s, vector<lbool>& ubmodelsofts,
   int status;
   if (!(mip = CPXXcreateprob(env, &status, "cplex_prob")))
     processError(status, true, "Could not create CPLEX MIP problem");
-  if (solver_type == Cplex_solver_type::with_lp &&
+  if (solver_type == Optimizer_solver_type::with_lp &&
       !(linp = CPXXcreateprob(env, &status, "lp_cplex_prob")))
     processError(status, true, "Could not create CPLEX LP problem");
   if (status = CPXXchgprobtype(env, mip, CPXPROB_MILP))
@@ -809,19 +809,19 @@ bool Cplex::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
 
 /* Callbacks */
 
-struct CBInfo {
-  // we only add constraints to the model. So optimal solution to
-  // previous solve is LB on this solve. Hence if we find an incumbent
-  // with obj-value equal to LB we can terminate: that incumbent is optimal
-  //(pointed out by George Katsirelos).
-  Cplex* cplexObject;
-  double LB;
-  double UB;
-  double absGap;
-  double cplex_start_ticks;
-  bool found_opt;
-  bool found_better_soln;
-};
+// struct CBInfo {
+//   // we only add constraints to the model. So optimal solution to
+//   // previous solve is LB on this solve. Hence if we find an incumbent
+//   // with obj-value equal to LB we can terminate: that incumbent is optimal
+//   //(pointed out by George Katsirelos).
+//   Cplex* optimizerObject;
+//   double LB;
+//   double UB;
+//   double absGap;
+//   double optimizer_start_ticks;
+//   bool found_opt;
+//   bool found_better_soln;
+// };
 
 extern "C" {
 static int CPXPUBLIC stop_less_than_ub_callback(CPXCENVptr env, void* cbdata,
@@ -837,13 +837,13 @@ static int CPXPUBLIC stop_less_than_ub_callback(CPXCENVptr env, void* cbdata,
 
   if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
                                    CPX_CALLBACK_INFO_MIP_FEAS, &hasincumbent))
-    info->cplexObject->processError(
+    info->optimizerObject->processError(
         status, false, "Could not get MIP_FEAS in CPLEX call back");
 
   if (hasincumbent) {
     if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
                                      CPX_CALLBACK_INFO_BEST_INTEGER, &objval))
-      info->cplexObject->processError(
+      info->optimizerObject->processError(
           status, false, "Could not get incumbent value in CPLEX call back");
 
     // info->LB should be a true lower bound on the cost of this model.
@@ -877,8 +877,8 @@ static int CPXPUBLIC stop_less_than_ub_callback(CPXCENVptr env, void* cbdata,
          << " objective gap = " << cplex_rel_gap
          << "\n";*/
 
-    if ((cplex_current_ticks - info->cplex_start_ticks) >=
-            params.cplex_min_ticks &&
+    if ((cplex_current_ticks - info->optimizer_start_ticks) >=
+            params.optimizer_min_ticks &&
         info->UB - objval > info->absGap) {
       cout << "c Cplex found better incumbent than UB (" << objval << " < "
            << info->UB << ")\n";
@@ -904,13 +904,13 @@ static int CPXPUBLIC stop_less_than_equal_ub_callback(CPXCENVptr env,
 
   if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
                                    CPX_CALLBACK_INFO_MIP_FEAS, &hasincumbent))
-    info->cplexObject->processError(
+    info->optimizerObject->processError(
         status, false, "Could not get MIP_FEAS in CPLEX call back");
 
   if (hasincumbent) {
     if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
                                      CPX_CALLBACK_INFO_BEST_INTEGER, &objval))
-      info->cplexObject->processError(
+      info->optimizerObject->processError(
           status, false, "Could not get incumbent value in CPLEX call back");
 
     // info->LB should be a true lower bound on the cost of this model.
@@ -933,9 +933,9 @@ static int CPXPUBLIC stop_less_than_equal_ub_callback(CPXCENVptr env,
 }
 }
 
-std::pair<Weight, Cplex_soln_status> Cplex::solve_(
+std::pair<Weight, Optimizer_soln_status> Cplex::solve_(
     vector<Lit>& solution, double UB, double timeLimit,
-    Cplex_callback_type callback_type) {
+    Optimizer_callback_type callback_type) {
   // return a setting of all bvariables and lower bound on cplex model
   // as function value.
   // 1. Return solution cost of best solution found as the Weight
@@ -952,23 +952,23 @@ std::pair<Weight, Cplex_soln_status> Cplex::solve_(
 
   solution.clear();
 
-  if (params.cplex_write_model) writeCplexModel();
+  if (params.optimizer_write_model) writeCplexModel();
 
   if (params.bestmodel_mipstart) useBestModelStart(mip);
 
-  double cplex_start_ticks{};
-  if (status = CPXXgettime(env, &cplex_start_ticks))
+  double optimizer_start_ticks{};
+  if (status = CPXXgettime(env, &optimizer_start_ticks))
     processError(status, false,
                  "Failed to get the Cplex deterministic start time");
 
-  CBInfo myloginfo{this, LB, UB, absGap, cplex_start_ticks, false, false};
-  if (callback_type != Cplex_callback_type::no_callback) {
-    if (callback_type == Cplex_callback_type::stop_less_than_ub) {
+  CBInfo myloginfo{this, LB, UB, absGap, optimizer_start_ticks, false, false};
+  if (callback_type != Optimizer_callback_type::no_callback) {
+    if (callback_type == Optimizer_callback_type::stop_less_than_ub) {
       if (status = CPXXsetinfocallbackfunc(env, stop_less_than_ub_callback,
                                            &myloginfo))
         processError(status, false,
                      "Failed to set stop_less_than_ub callback function");
-    } else if (callback_type == Cplex_callback_type::stop_less_than_equal_ub) {
+    } else if (callback_type == Optimizer_callback_type::stop_less_than_equal_ub) {
       if (status = CPXXsetinfocallbackfunc(
               env, stop_less_than_equal_ub_callback, &myloginfo))
         processError(status, false,
@@ -978,7 +978,7 @@ std::pair<Weight, Cplex_soln_status> Cplex::solve_(
 
   status = CPXXmipopt(env, mip);
 
-  if (callback_type != Cplex_callback_type::no_callback) {
+  if (callback_type != Optimizer_callback_type::no_callback) {
     // Check Call backs.
     if (myloginfo.found_opt) {
       log(1, "c callback found optimal: ", wt_fmt(LB), "\n");
@@ -1001,7 +1001,7 @@ std::pair<Weight, Cplex_soln_status> Cplex::solve_(
     return getSolution(solution, false);
   else if (CPXMIP_TIME_LIM_INFEAS) {
     solution.clear();
-    return {-1, Cplex_soln_status::no_solution};
+    return {-1, Optimizer_soln_status::no_solution};
   }
 
   char buf[CPXMESSAGEBUFSIZE];
@@ -1010,7 +1010,7 @@ std::pair<Weight, Cplex_soln_status> Cplex::solve_(
     cout << "c WARNING. Cplex status = " << status << " " << buf << "\n";
   else
     cout << "c WARNING. Cplex status = " << status << "\n";
-  return {-1, Cplex_soln_status::error};
+  return {-1, Optimizer_soln_status::error};
 }
 
 Weight Cplex::solve_lp_relaxation_(vector<double>& solution,
@@ -1114,7 +1114,7 @@ void Cplex::useBestModelStart(CPXLPptr this_mip) {
   }
 }
 
-std::pair<Weight, Cplex_soln_status> Cplex::getSolution(vector<Lit>& solution,
+std::pair<Weight, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solution,
                                                         bool optimal) {
   // Return incumbent in solution and lower bound on objective value
   // as function value If passed bool "optimal" is true then cplex
@@ -1171,13 +1171,13 @@ std::pair<Weight, Cplex_soln_status> Cplex::getSolution(vector<Lit>& solution,
           solution.push_back(mkLit(ev, true));
       } else {  // found unset value
         solution.clear();
-        return {-1, Cplex_soln_status::no_solution};
+        return {-1, Optimizer_soln_status::no_solution};
       }
     } else if (bvars.isBvar(ev))
       solution.push_back(bvars.nonCoreLit(ev));
   }
   return {LB,
-          (optimal ? Cplex_soln_status::optimal : Cplex_soln_status::feasible)};
+          (optimal ? Optimizer_soln_status::optimal : Optimizer_soln_status::feasible)};
 }
 
 int Cplex::populate(double timeLimit, double gap) {

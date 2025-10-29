@@ -59,17 +59,21 @@ struct External {
 
   /*==== start of state ==================================================*/
 
-  Internal* internal;  // The actual internal solver.
+  Internal *internal; // The actual internal solver.
 
-  int max_var;   // External maximum variable index.
-  size_t vsize;  // Allocated external size.
+  int max_var;  // External maximum variable index.
+  size_t vsize; // Allocated external size.
 
-  vector<bool> vals;  // Current external (extended) assignment.
-  vector<int> e2i;    // External 'idx' to internal 'lit'.
+  vector<bool> vals; // Current external (extended) assignment.
+  vector<int> e2i;   // External 'idx' to internal 'lit'.
 
-  vector<int> assumptions;  // External assumptions.
-  vector<int> constraint;     // External constraint. Terminated by zero.
+  vector<int> assumptions; // External assumptions.
+  vector<int> constraint;  // External constraint. Terminated by zero.
 
+  vector<uint64_t>
+      ext_units; // External units. Needed to compute LRAT for eclause
+  vector<bool> ext_flags; // to avoid duplicate units
+  vector<int> eclause;    // External version of original input clause.
   // The extension stack for reconstructing complete satisfying assignments
   // (models) of the original external formula is kept in this external
   // solver object. It keeps track of blocked clauses and clauses containing
@@ -77,31 +81,46 @@ struct External {
   // external literals on the 'extension' stack after mapping the
   // internal literals given as arguments with 'externalize'.
 
-  bool extended;          // Have been extended.
-  vector<int> extension;  // Solution reconstruction extension stack.
+  bool extended; // Have been extended.
+  bool concluded;
+  vector<int> extension; // Solution reconstruction extension stack.
 
-  vector<bool> witness;  // Literal witness on extension stack.
-  vector<bool> tainted;  // Literal tainted in adding literals.
+  vector<bool> witness; // Literal witness on extension stack.
+  vector<bool> tainted; // Literal tainted in adding literals.
 
-  vector<unsigned> frozentab;  // Reference counts for frozen variables.
+  vector<unsigned> frozentab; // Reference counts for frozen variables.
 
   // Regularly checked terminator if non-zero.  The terminator is set from
   // 'Solver::set (Terminator *)' and checked by 'Internal::terminating ()'.
 
-  Terminator* terminator;
+  Terminator *terminator;
 
   // If there is a learner export learned clauses.
 
-  Learner* learner;
+  Learner *learner;
 
-  void export_learned_empty_clause();
-  void export_learned_unit_clause(int ilit);
-  void export_learned_large_clause(const vector<int>&);
+  void export_learned_empty_clause ();
+  void export_learned_unit_clause (int ilit);
+  void export_learned_large_clause (const vector<int> &);
+
+  // If there is an external propagator.
+
+  ExternalPropagator *propagator;
+
+  vector<bool> is_observed; // Quick flag for each external variable
+
+  void add_observed_var (int elit);
+  void remove_observed_var (int elit);
+  void reset_observed_vars ();
+
+  bool observed (int elit);
+  bool is_witness (int elit);
+  bool is_decision (int elit);
 
   //----------------------------------------------------------------------//
 
-  signed char* solution;  // Given solution checking for debugging.
-  vector<int> original;   // Saved original formula for checking.
+  signed char *solution; // Given solution checking for debugging.
+  vector<int> original;  // Saved original formula for checking.
 
   // If 'opts.checkfrozen' is set make sure that only literals are added
   // which were never completely molten before.  These molten literals are
@@ -154,26 +173,27 @@ struct External {
   }
   
   /* Fahiem Bacchus changes end. */
+
   //----------------------------------------------------------------------//
 
-  const Range vars;  // Provides safe variable iterations.
+  const Range vars; // Provides safe variable iterations.
 
   /*==== end of state ====================================================*/
 
   // These two just factor out common sanity (assertion) checking code.
 
-  inline int vidx(int elit) const {
-    assert(elit);
-    assert(elit != INT_MIN);
-    int res = abs(elit);
-    assert(res <= max_var);
+  inline int vidx (int elit) const {
+    assert (elit);
+    assert (elit != INT_MIN);
+    int res = abs (elit);
+    assert (res <= max_var);
     return res;
   }
 
-  inline int vlit(int elit) const {
-    assert(elit);
-    assert(elit != INT_MIN);
-    assert(abs(elit) <= max_var);
+  inline int vlit (int elit) const {
+    assert (elit);
+    assert (elit != INT_MIN);
+    assert (abs (elit) <= max_var);
     return elit;
   }
 
@@ -183,65 +203,70 @@ struct External {
   // extension stack.  They all take internal literals as argument, and map
   // them back to external literals first, before pushing them on the stack.
 
-  void push_zero_on_extension_stack();
+  void push_zero_on_extension_stack ();
 
   // Our general version of extension stacks always pushes a set of witness
   // literals (for variable elimination the literal of the eliminated
   // literal and for blocked clauses the blocking literal) followed by all
   // the clause literals starting with and separated by zero.
   //
-  void push_clause_literal_on_extension_stack(int ilit);
-  void push_witness_literal_on_extension_stack(int ilit);
+  void push_clause_literal_on_extension_stack (int ilit);
+  void push_witness_literal_on_extension_stack (int ilit);
 
-  void push_clause_on_extension_stack(Clause*);
-  void push_clause_on_extension_stack(Clause*, int witness);
-  void push_binary_clause_on_extension_stack(int witness, int other);
+  void push_clause_on_extension_stack (Clause *);
+  void push_clause_on_extension_stack (Clause *, int witness);
+  void push_binary_clause_on_extension_stack (uint64_t id, int witness,
+                                              int other);
 
   // The main 'extend' function which extends an internal assignment to an
   // external assignment using the extension stack (and sets 'extended').
   //
-  void extend();
+  void extend ();
+  void conclude_sat ();
 
   /*----------------------------------------------------------------------*/
 
   // Marking external literals.
 
-  unsigned elit2ulit(int elit) const {
-    assert(elit);
-    assert(elit != INT_MIN);
-    const int idx = abs(elit) - 1;
-    assert(idx <= max_var);
+  unsigned elit2ulit (int elit) const {
+    assert (elit);
+    assert (elit != INT_MIN);
+    const int idx = abs (elit) - 1;
+    assert (idx <= max_var);
     return 2u * idx + (elit < 0);
   }
 
-  bool marked(const vector<bool>& map, int elit) const {
-    const unsigned ulit = elit2ulit(elit);
-    return ulit < map.size() ? map[ulit] : false;
+  bool marked (const vector<bool> &map, int elit) const {
+    const unsigned ulit = elit2ulit (elit);
+    return ulit < map.size () ? map[ulit] : false;
   }
 
-  void mark(vector<bool>& map, int elit) {
-    const unsigned ulit = elit2ulit(elit);
+  void mark (vector<bool> &map, int elit) {
+    const unsigned ulit = elit2ulit (elit);
     if (ulit >= map.size ())
       map.resize (ulit + 1, false);
     map[ulit] = true;
   }
 
-  void unmark(vector<bool>& map, int elit) {
-    const unsigned ulit = elit2ulit(elit);
-    if (ulit < map.size()) map[ulit] = false;
+  void unmark (vector<bool> &map, int elit) {
+    const unsigned ulit = elit2ulit (elit);
+    if (ulit < map.size ())
+      map[ulit] = false;
   }
 
   /*----------------------------------------------------------------------*/
 
-  void push_external_clause_and_witness_on_extension_stack(
-      const vector<int>& clause, const vector<int>& witness);
+  void push_external_clause_and_witness_on_extension_stack (
+      const vector<int> &clause, const vector<int> &witness, uint64_t id);
+
+  void push_id_on_extension_stack (uint64_t id);
 
   // Restore a clause, which was pushed on the extension stack.
-  void restore_clause (
-    const vector<int>::const_iterator & begin,
-    const vector<int>::const_iterator & end);
+  void restore_clause (const vector<int>::const_iterator &begin,
+                       const vector<int>::const_iterator &end,
+                       const uint64_t id);
 
-  void restore_clauses();
+  void restore_clauses ();
 
   /*----------------------------------------------------------------------*/
 
@@ -249,27 +274,29 @@ struct External {
   // internally and implicitly assumed literals).  Passes on freezing and
   // melting to the internal solver, which has separate frozen counters.
 
-  void freeze(int elit);
-  void melt(int elit);
+  void freeze (int elit);
+  void melt (int elit);
 
-  bool frozen(int elit) {
-    assert(elit);
-    assert(elit != INT_MIN);
-    int eidx = abs(elit);
-    if (eidx > max_var) return false;
-    if (eidx >= (int)frozentab.size()) return false;
+  bool frozen (int elit) {
+    assert (elit);
+    assert (elit != INT_MIN);
+    int eidx = abs (elit);
+    if (eidx > max_var)
+      return false;
+    if (eidx >= (int) frozentab.size ())
+      return false;
     return frozentab[eidx] > 0;
   }
 
   /*----------------------------------------------------------------------*/
 
-  External(Internal*);
-  ~External();
+  External (Internal *);
+  ~External ();
 
-  void enlarge(int new_max_var);  // Enlarge allocated 'vsize'.
-  void init(int new_max_var);     // Initialize up-to 'new_max_var'.
+  void enlarge (int new_max_var); // Enlarge allocated 'vsize'.
+  void init (int new_max_var);    // Initialize up-to 'new_max_var'.
 
-  int internalize(int);  // Translate external to internal literal.
+  int internalize (int); // Translate external to internal literal.
 
   /*----------------------------------------------------------------------*/
 
@@ -282,28 +309,34 @@ struct External {
   // As a consequence 'reset_assumptions' is only called from
   // 'transition_to_unknown_state' in API calls in 'solver.cpp'.
 
-  void reset_assumptions();
+  void reset_assumptions ();
+
+  // similarily to 'failed', 'conclude' needs to know about failing
+  // assumptions and therefore needs to be reset when leaving the
+  // 'UNSATISFIED' state.
+  //
+  void reset_concluded ();
 
   // Similarly a valid external assignment obtained through 'extend' has to
   // be reset at each point it risks to become invalid.  This is done
   // in the external layer in 'external.cpp' functions..
 
-  void reset_extended();
+  void reset_extended ();
 
   // Finally, the semantics of incremental solving also require that limits
   // are only valid for the next 'solve' call.  Since the limits can not
   // really be queried, handling them is less complex and they are just
   // reset immediately at the end of 'External::solve'.
 
-  void reset_limits();
+  void reset_limits ();
 
   /*----------------------------------------------------------------------*/
 
   // Proxies to IPASIR functions.
 
-  void add(int elit);
-  void assume(int elit);
-  int solve(bool preprocess_only);
+  void add (int elit);
+  void assume (int elit);
+  int solve (bool preprocess_only);
 
   /* Fahiem Bacchus changes start. */
   bool find_up_implicants(const vector<int> antecedents, vector<int>& implicants);
@@ -314,19 +347,26 @@ struct External {
   // avoid bugs due to using 'signed char tmp = val (lit)', which might turn
   // a negative value into a positive one (happened in 'extend').
   //
-  inline int ival(int elit) const {
-    assert(elit != INT_MIN);
-    int eidx = abs(elit), res;
-    if (eidx > max_var) res = -1;
-    else if ((size_t) eidx >= vals.size ()) res = -1;
-    else res = vals[eidx] ? eidx : -eidx;
-    if (elit < 0) res = -res;
+  inline int ival (int elit) const {
+    assert (elit != INT_MIN);
+    int eidx = abs (elit), res;
+    if (eidx > max_var)
+      res = -eidx;
+    else if ((size_t) eidx >= vals.size ())
+      res = -eidx;
+    else
+      res = vals[eidx] ? eidx : -eidx;
+    if (elit < 0)
+      res = -res;
     return res;
   }
 
-  bool failed(int elit);
+  bool flip (int elit);
+  bool flippable (int elit);
 
-  void terminate();
+  bool failed (int elit);
+
+  void terminate ();
 
   // Other important non IPASIR functions.
 
@@ -348,85 +388,91 @@ struct External {
 
   /*----------------------------------------------------------------------*/
 
-  int lookahead();
-  CaDiCaL::CubesWithStatus generate_cubes(int, int);
+  int lookahead ();
+  CaDiCaL::CubesWithStatus generate_cubes (int, int);
 
-  int fixed(int elit) const;  // Implemented in 'internal.hpp'.
+  int fixed (int elit) const; // Implemented in 'internal.hpp'.
 
   /*----------------------------------------------------------------------*/
 
-  void phase(int elit);
-  void unphase(int elit);
+  void phase (int elit);
+  void unphase (int elit);
 
   /*----------------------------------------------------------------------*/
 
   // Traversal functions for the witness stack and units.  The explanation
   // in 'external.cpp' for why we have to distinguish these cases.
 
-  bool traverse_all_frozen_units_as_clauses(ClauseIterator&);
-  bool traverse_all_non_frozen_units_as_witnesses(WitnessIterator&);
-  bool traverse_witnesses_backward(WitnessIterator&);
-  bool traverse_witnesses_forward(WitnessIterator&);
+  bool traverse_all_frozen_units_as_clauses (ClauseIterator &);
+  bool traverse_all_non_frozen_units_as_witnesses (WitnessIterator &);
+  bool traverse_witnesses_backward (WitnessIterator &);
+  bool traverse_witnesses_forward (WitnessIterator &);
 
   /*----------------------------------------------------------------------*/
 
   // Copy flags for determining preprocessing state.
 
-  void copy_flags(External& other) const;
+  void copy_flags (External &other) const;
 
   /*----------------------------------------------------------------------*/
 
   // Check solver behaves as expected during testing and debugging.
 
-  void check_assumptions_satisfied();
+  void check_assumptions_satisfied ();
   void check_constraint_satisfied ();
   void check_failing ();
 
-  void check_solution_on_learned_clause();
-  void check_solution_on_shrunken_clause(Clause*);
-  void check_solution_on_learned_unit_clause(int unit);
-  void check_no_solution_after_learning_empty_clause();
+  void check_solution_on_learned_clause ();
+  void check_solution_on_shrunken_clause (Clause *);
+  void check_solution_on_learned_unit_clause (int unit);
+  void check_no_solution_after_learning_empty_clause ();
 
-  void check_learned_empty_clause() {
-    if (solution) check_no_solution_after_learning_empty_clause();
+  void check_learned_empty_clause () {
+    if (solution)
+      check_no_solution_after_learning_empty_clause ();
   }
 
-  void check_learned_unit_clause(int unit) {
-    if (solution) check_solution_on_learned_unit_clause(unit);
+  void check_learned_unit_clause (int unit) {
+    if (solution)
+      check_solution_on_learned_unit_clause (unit);
   }
 
-  void check_learned_clause() {
-    if (solution) check_solution_on_learned_clause();
+  void check_learned_clause () {
+    if (solution)
+      check_solution_on_learned_clause ();
   }
 
-  void check_shrunken_clause(Clause* c) {
-    if (solution) check_solution_on_shrunken_clause(c);
+  void check_shrunken_clause (Clause *c) {
+    if (solution)
+      check_solution_on_shrunken_clause (c);
   }
 
-  void check_assignment(int (External::*assignment)(int) const);
+  void check_assignment (int (External::*assignment) (int) const);
 
-  void check_satisfiable();
-  void check_unsatisfiable();
+  void check_satisfiable ();
+  void check_unsatisfiable ();
 
-  void check_solve_result(int res);
+  void check_solve_result (int res);
 
-  void update_molten_literals();
+  void update_molten_literals ();
 
   /*----------------------------------------------------------------------*/
 
   // For debugging and testing only.  See 'solution.hpp' for more details.
   //
-  inline int sol(int elit) const {
-    assert(solution);
-    assert(elit != INT_MIN);
-    int eidx = abs(elit);
-    if (eidx > max_var) return 0;
+  inline int sol (int elit) const {
+    assert (solution);
+    assert (elit != INT_MIN);
+    int eidx = abs (elit);
+    if (eidx > max_var)
+      return 0;
     int res = solution[eidx];
-    if (elit < 0) res = -res;
+    if (elit < 0)
+      res = -res;
     return res;
   }
 };
 
-}
+} // namespace CaDiCaL
 
 #endif

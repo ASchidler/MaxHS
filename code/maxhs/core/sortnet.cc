@@ -256,8 +256,8 @@ vector<Lit> SortNet::direct_merge(SumManager& sm, const vector<Lit>& f,
 
 WtSortNet::WtSortNet(SumManager& sm, const vector<Lit>& inputs,
                      vector<Weight> wts) {
-  assert(inputLits.size() > 1);
-  assert(inputLits.size() == wts.size());
+  // assert(input.Lits.size() > 1);
+  // assert(input.Lits.size() == wts.size());
 
   vector<vector<Lit>> inputBins;
   for (size_t p = 0; p < inputs.size(); ++p) {

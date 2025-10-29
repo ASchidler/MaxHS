@@ -38,7 +38,7 @@ namespace Minisat = Glucose;
 
 namespace MaxHS {
 
-inline bool rm_dups_and_check_tautology(std::vector<Lit> cls) {
+inline bool rm_dups_and_check_tautology(std::vector<Lit>& cls) {
   // remove duplicates from clause. If the clause is a tautology
   // return false (here is no clause).
   if (cls.size() > 1) {

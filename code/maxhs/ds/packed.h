@@ -106,6 +106,19 @@ template <typename T> class Packed_vecs {
     typename vector<T>::iterator end() const { return begin() + p->sizes[i]; }
     T& operator[](size_t j) const { return p->allVecs[p->offsets[i] + j]; }
     void shrink(size_t n) const { p->sizes[i] -= n; }
+    void remove(const T& value) const {
+      auto it = begin();
+      auto new_end = begin();
+
+      while (it != end()) {
+        if (!(*it == value)) {
+          *new_end = std::move(*it);
+          ++new_end;
+        }
+        ++it;
+      }
+      p->sizes[i] = std::distance(begin(), new_end);
+    }
     vector<T> getVec() const { return p->getVec(i); }
 
    private:

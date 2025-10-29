@@ -69,12 +69,12 @@ class Params {
   double frac_to_relax;
   int frac_rampup_start;
   int frac_rampup_end;
-  int max_cores_before_cplex;
-  int max_cpu_before_cplex;
-  double all_seeded_first_cplex_cpu;
+  int max_cores_before_optimizer;
+  int max_cpu_before_optimizer;
+  double all_seeded_first_optimizer_cpu;
   double all_seeded_first_abs_cpu;
   double all_seeded_2nd_abs_cpu;
-//  int max_cplex_calls_before_opt;
+//  int max_optimizer_calls_before_opt;
   bool lp_harden;
 
   int sort_assumps;
@@ -84,18 +84,18 @@ class Params {
   bool nonopt_frac;
   bool find_forced;
 
-  double cplex_min_ticks;
-  int cplex_threads;
-  bool cplex_tune;
-  bool cplex_data_chk;
-  bool cplex_write_model;
-  bool cplex_output;
+  double optimizer_min_ticks;
+  int optimizer_threads;
+  bool optimizer_tune;
+  bool optimizer_data_chk;
+  bool optimizer_write_model;
+  bool optimizer_output;
 
-  int cplex_pop_nsoln;
-  double cplex_pop_cpu_lim;
-  // int cplex_solnpool_cap;
+  int optimizer_pop_nsoln;
+  double optimizer_pop_cpu_lim;
+  // int optimizer_solnpool_cap;
 
-  // double trypop_cplextime_ub;
+  // double trypop_optimizertime_ub;
   // double trypop_feedtime_lb;
   int trypop;
   int conflicts_from_ub;
@@ -113,7 +113,7 @@ class Params {
 
   bool abstract;
   double abstract_max_ave_size;
-  int abstract_cplex_cores;
+  int abstract_optimizer_cores;
   int abstract_greedy_cores;
   int abstract_min_size;
   int abstract_max_core_size;
@@ -127,6 +127,7 @@ class Params {
   bool mx_constrain_hs;
   double mx_cpu_lim;
   std::string instance_file_name;
+  std::string optimizer;
 };
 
 extern Params params;
