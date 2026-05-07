@@ -31,23 +31,23 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <unordered_set>
 #include <utility>
 
-#include "maxhs/core/assumptions.h"
-#include "maxhs/core/maxsolver.h"
-#include "maxhs/core/sortnet.h"
-#include "maxhs/core/summanager.h"
-#include "maxhs/core/wcnf.h"
-#include "maxhs/ifaces/cadicalsatsolver.h"
-#include "maxhs/ifaces/optimizer.h"
-#include "maxhs/ifaces/greedysolver.h"
-#include "maxhs/ifaces/muser.h"
-#include "maxhs/ifaces/satsolver.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../core/assumptions.h"
+#include "../core/maxsolver.h"
+#include "../core/sortnet.h"
+#include "../core/summanager.h"
+#include "../core/wcnf.h"
+#include "../ifaces/cadicalsatsolver.h"
+#include "../ifaces/optimizer.h"
+#include "../ifaces/greedysolver.h"
+#include "../ifaces/muser.h"
+#include "../ifaces/satsolver.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 #ifdef GLUCOSE
-#include "glucose/utils/System.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/utils/System.h"
+#include "../minisat/utils/System.h"
 #endif
 
 using namespace MaxHS;
@@ -92,24 +92,35 @@ MaxSolver::MaxSolver(Wcnf* f)
 }
 
 MaxSolver::~MaxSolver() {
-  if (satsolver) delete satsolver;
-  if (greedysolver) delete greedysolver;
+  delete satsolver;
+  delete greedysolver;
   // if (greedySatSolver)
   //  delete greedySatSolver;
-  if (summations) delete summations;
-  if (optimizer) delete optimizer;
+  delete summations;
+  delete optimizer;
 }
 
-Weight MaxSolver::UB() { return theWcnf->totalClsWt() - sat_wt; }
+uint64_t MaxSolver::UB() const {
+  assert(theWcnf->totalClsWt() >= sat_wt);
+  return theWcnf->totalClsWt() - sat_wt;
+}
 
-bool MaxSolver::check_termination() {
-  if (fabs(UB() - LB()) <= absGap) return true;
-  if (LB() > UB() + absGap) return true;
+bool MaxSolver::check_termination() const {
+  if (params.optimizer == "scip_exact") {
+    if (LB().abs_diff(UB()).as_double() <= absGap)
+      return true;
+    if (LB() > WeightEstimate(UB()) + absGap)
+      return true;
+  } else {
+    if (fabs(LB().as_double() - static_cast<long double>(UB())) <= absGap) return true;
+    if (LB().as_double() > static_cast<long double>(UB()) + absGap) return true;
+  }
   return false;
 }
 
 bool MaxSolver::check_termination(const std::string& location) {
-  if (fabs(UB() - LB()) <= absGap) {
+  if ((params.optimizer == "scip_exact" && LB().abs_diff(UB()).as_double() <= absGap) ||
+    (params.optimizer != "scip_exact" && fabs(LB().as_double() - static_cast<long double>(UB())) <= absGap)) {
     optFound("c Solved by " + location + ".");
     // cout << "theWcnf->totalClsWt(): " << theWcnf->totalClsWt() << "\n";
     // cout << "sat_wt: " << sat_wt << "\n";
@@ -121,13 +132,15 @@ bool MaxSolver::check_termination(const std::string& location) {
     // theWcnf->printDimacs();
     return true;
   }
-  if (LB() > UB() + absGap) {
-    if ((LB() - UB()) / UB() <= 1e-2) {
+
+  if ((params.optimizer == "scip_exact" && LB() > WeightEstimate(UB()) + absGap) ||
+    (params.optimizer != "scip_exact" && LB().as_double() > static_cast<long double>(UB()) + absGap)) {
+    if (LB().as_double() / static_cast<long double>(UB()) <= 1e-2) {
       optFound("c Solved to within Optimizer tolerance by " + location + ".");
       return true;
     }
-    cout << "c ERROR after " << location << ". Lower bound " << wt_fmt(LB())
-         << " exceeding upper bound " << wt_fmt(UB()) << "\n";
+    cout << "c ERROR after " << location << ". Lower bound " << LB()
+         << " exceeding upper bound " << UB() << std::endl;
         optFound("c Solved by " + location + ".");
     return true;
   }
@@ -137,7 +150,7 @@ bool MaxSolver::check_termination(const std::string& location) {
 void MaxSolver::solve() {
   globalStartTime = cpuTime();
   if (theWcnf->isUnsat()) {
-    cout << "c Unsat Found by theWcnf\n";
+    cout << "c Unsat Found by theWcnf" << std::endl;
     unsatFound();
     return;
   }
@@ -169,8 +182,7 @@ void MaxSolver::solve() {
   log(1, "c Hards are SAT (feasible solutions exist)\n");
   log(1, "c Initial SAT solve took ", time_fmt(cpuTime() - globalStartTime),
       "\n");
-  log(1, "c UB from initial solve = ", wt_fmt(UB()), "\n");
-
+  log(1, "c UB from initial solve = ", UB(), "\n");
   // find disjoint conflicts (allows checking if optimal is zero)
   auto start_time_disjn = cpuTime();
   if (params.dsjnt_phase) {
@@ -183,7 +195,7 @@ void MaxSolver::solve() {
       "\n");
   if (check_termination("disjoint phase")) return;
 
-  updateLB(getForcedWt());  // get forced weight.
+  updateLB(WeightEstimate(getForcedWt()));  // get forced weight.
   updateUB();
   if (check_termination("Init Bounds")) return;
   // add forced negated b-vars to sat solver
@@ -192,10 +204,10 @@ void MaxSolver::solve() {
   satsolver->updateFixed();  // retrieve fixed values from sat solver
   if (params.verbosity > 0) {
     cout << "c Init Bnds: SAT Time " << time_fmt(satsolver->solveTime())
-         << "\n";
-    cout << "c Init Bnds: LB =" << wt_fmt(LB()) << " UB = " << wt_fmt(UB())
-         << "\n";
-    cout << "c Init Bnds: Forced " << satsolver->getNFixed() << " literals.\n";
+        << std::endl;
+    cout << "c Init Bnds: LB =" << LB() << " UB = " << UB()
+        << std::endl;
+    cout << "c Init Bnds: Forced " << satsolver->getNFixed() << " literals." << std::endl;
   }
 
   //*******************************************************************
@@ -231,7 +243,7 @@ void MaxSolver::solve() {
   }
   log(1, "c Seeding clauses found = ", optimizerClauses.size(), '\n');
 
-  for (auto cls : dsjnt_cores) store_optimizer_greedy_cls(cls);
+  for (const auto& cls : dsjnt_cores) store_optimizer_greedy_cls(cls);
 
   optimizer = optimizer_create(bvars, summations, UBmodelSofts, UBmodel,
                     theWcnf->integerWts());
@@ -281,17 +293,17 @@ bool MaxSolver::solve_hitting_set() {
     n_optimizer_lits += cls.size();
     optimizerAddCls(vector<Lit>(cls));
   }
-  float ave_cls_size = n_optimizer_cls ? n_optimizer_lits / n_optimizer_cls : 0;
+  float ave_cls_size = n_optimizer_cls ? static_cast<float>(n_optimizer_lits) / static_cast<float>(n_optimizer_cls) : 0;
 
   int n_dsjnt_cores{};
   for (auto& cls : dsjnt_cores)
-    if (cls.size() <= ave_cls_size) {
+    if (static_cast<float>(cls.size()) <= ave_cls_size) {
       ++n_optimizer_cls;
       ++n_dsjnt_cores;
       n_optimizer_lits += cls.size();
       optimizerAddCls(vector<Lit>(cls));
     }
-  ave_cls_size = n_optimizer_cls ? n_optimizer_lits / n_optimizer_cls : 0;
+  ave_cls_size = n_optimizer_cls ? static_cast<float>(n_optimizer_lits) / static_cast<float>(n_optimizer_cls) : 0;
 
   log(1, "c Optimizer: += ", n_optimizer_cls,
       " Average size = ", fix4_fmt(ave_cls_size), '\n');
@@ -299,12 +311,11 @@ bool MaxSolver::solve_hitting_set() {
 
   vector<Lit> optimizerSoln;
 
-  std::pair<Weight, Optimizer_soln_status> optimizer_ret =
-      optimizer->solveBudget(optimizerSoln, 0, params.hs_cpu);
+  std::pair<WeightEstimate, Optimizer_soln_status> optimizer_ret =
+      optimizer->solveBudget(optimizerSoln, 0, params.hs_cpu, Optimizer_callback_type::stop_less_than_ub);
   // std::pair<Weight, Optimizer_soln_status> optimizer_ret = optimizer->solve(
   //     optimizerSoln, 0, optimizer_callback_type::no_callback);
-
-  Weight optimizerLB = optimizer_ret.first;
+  WeightEstimate optimizerLB = optimizer_ret.first;
   Optimizer_soln_status optimizerStatus = optimizer_ret.second;
 
   if (optimizerStatus == Optimizer_soln_status::error) {
@@ -319,13 +330,16 @@ bool MaxSolver::solve_hitting_set() {
     auto optimizerSolnWt = getWtOfBvars(optimizerSoln);  // solution cost is UB
     reportOptimizer(optimizerLB, optimizerSolnWt);
     assert(optimizerStatus != Optimizer_soln_status::optimal ||
-           fabs(optimizerSolnWt - optimizerLB) <= absGap);
-    log(1, "c Optimizer solution cost = ", wt_fmt(optimizerSolnWt),
-        " lower bound = ", wt_fmt(optimizerLB), '\n');
+            fabs(static_cast<double>(optimizerLB.as_double()) - static_cast<double>(optimizerSolnWt)) <= absGap ||
+           // Check for precision errors
+           optimizerSolnWt > 1ull << 53 ||
+           optimizerLB >  WeightEstimate(false, 1ull << 53, 0));
+    log(1, "c Optimizer solution cost = ", optimizerSolnWt,
+        " lower bound = ", optimizerLB, '\n');
     log_if(optimizerStatus == Optimizer_soln_status::optimal, 1,
            "c Optimizer found optimal solution\n");
-    log(1, "c after Optimizer bnds: LB = ", wt_fmt(LB()), " UB = ", wt_fmt(UB()),
-        " GAP =", wt_fmt(UB() - LB()), '\n');
+    log(1, "c after Optimizer bnds: LB = ", LB(), " UB = ", UB(),
+        " GAP = ", WeightEstimate(UB()) - LB(), '\n');
 
     // now check the optimizer soln and extend it to a full model using the sat
     // solver (note seed_equivalence feeds optimizer with the sat solver's clauses,
@@ -340,11 +354,11 @@ bool MaxSolver::solve_hitting_set() {
     auto val = satsolver->solve(assumps.vec(), conflict);
     if (val == l_False) {
       cout << "c ERROR optimizer had full model but returned unsat "
-              "solution\n";
+              "solution"<< std::endl;
       return false;
     } else if (val == l_Undef) {
       cout << "c ERROR optimizer had full model but sat solver could not "
-              " verify its solution\n";
+              " verify its solution"<< std::endl;
       return false;
     } else {
       updateUB();
@@ -379,7 +393,7 @@ bool MaxSolver::solve_unwt_lsu() {
     // Edgar changes end
     SumManager sumMng{bvars, this, muser, satsolver};
     SortNet sn{sumMng, core_lits, unit_wt};
-    auto oLits = sn.getOutputs();
+    const auto& oLits = sn.getOutputs();
     Assumps assumps(satsolver, bvars, &sumMng);
     vector<Lit> conflict;
     double time_remaining = params.lsu_unwt_cpu;
@@ -387,6 +401,7 @@ bool MaxSolver::solve_unwt_lsu() {
     double slv_stop_time{}, solve_time{};
     lbool val;
     log(1, "c unwt lsu initial UB = ", UB(), '\n');
+    assert(UB() / unit_wt >= 1);
     assumps.init(vector<Lit>{~oLits[(UB() / unit_wt) - 1]});
 
     while ((val = satsolver->solveBudget(assumps.vec(), conflict,
@@ -398,6 +413,7 @@ bool MaxSolver::solve_unwt_lsu() {
       updateUB();
       log(1, "c solve_unwt_lsu found new UB: ", UB(), '\n');
       if (check_termination("solve_unwt_lsu")) return true;
+      assert(UB() / unit_wt >= 1);
       assumps.init(vector<Lit>{~oLits[(UB() / unit_wt) - 1]});
 
       // going forward we can block all solutions with cost > UB note
@@ -408,7 +424,7 @@ bool MaxSolver::solve_unwt_lsu() {
       satsolver->addClause(~oLits[(UB() / unit_wt)]);
     }
     if (val == l_False) {
-      updateLB(UB());
+      updateLB(WeightEstimate(UB()));
       if (check_termination("solve_unwt_lsu")) return true;
     }
   }
@@ -423,7 +439,8 @@ bool MaxSolver::solve_wt_lsu() {
     return false;  // let regular processing handle this case
   }
 
-  vector<Weight> wts;
+  vector<uint64_t> wts;
+  wts.reserve(core_lits.size());
   for (auto l : core_lits) wts.push_back(bvars.wt(l));
   SumManager sumMng{bvars, this, muser, satsolver};
   WtSortNet wtNet{sumMng, core_lits, wts};
@@ -442,11 +459,11 @@ bool MaxSolver::solve_wt_lsu() {
   // multiple of wtNet.getUnitWt I.e., it finds a *minimal* K such
   // that (K-1) * unitWt <= UB < K * unitWt. Note that K >= 1 (when
   // it is 1 we have which case we have 0 < UB < unitWt
-  int k = wtNet.lubMultiple(UB());
+  auto k = wtNet.lubMultiple(UB());
 
 
   // TODO: Not sure if this is a better value for k. But it shouldn't be larger than oLits.size() because of the array access later
-  if (k > static_cast<int>(oLits.size())) {
+  if (k > oLits.size()) {
     log(0, "c WARNING: lubMultiple returned k = ", k, 
         " which exceeds oLits.size() = ", oLits.size(), "; adjusting k\n");
         k = static_cast<int>(oLits.size());
@@ -486,20 +503,21 @@ bool MaxSolver::solve_wt_lsu() {
 
   log(2, "at end of coarse val = ", val, '\n');
 
-  if (k > 1 && val == l_False) { updateLB((k - 1) * wtNet.getUnitWt()); }
+  if (k > 1 && val == l_False) { updateLB(WeightEstimate((k - 1) * wtNet.getUnitWt())); }
   if (check_termination("solve_wt_lsu (coarse)")) return true;
 
   log(1, "c doing fine refinement\n");
   while (true) {
+    assert(k * wtNet.getUnitWt() >= UB());
     uint64_t delta = (k * wtNet.getUnitWt()) - UB();
     // assert(delta > wtNet.getUnitWt);
 
     log(2, "k = ", k, " UB = ", UB(), " delta = ", delta, '\n');
 
-    auto toAssume(wtNet.getTares(delta));
-    if (k > 0 && oLits[k-1].x >= 0) toAssume.push_back(~oLits[k-1]);
+    auto toAssume_local(wtNet.getTares(delta));
+    if (k > 0 && oLits[k-1].x >= 0) toAssume_local.push_back(~oLits[k-1]);
     // toAssume.push_back(~oLits[k - 1]);
-    assumps.init(toAssume);
+    assumps.init(toAssume_local);
 
     log(2, "k = ", k);
     log(2, "assuming ", assumps.vec());
@@ -517,7 +535,7 @@ bool MaxSolver::solve_wt_lsu() {
     } else
       break;
   }
-  if (val == l_False) updateLB(UB());
+  if (val == l_False) updateLB(WeightEstimate(UB()));
   if (check_termination("solve_wt_lsu (fine)")) return true;
   return false;
 }
@@ -525,7 +543,7 @@ bool MaxSolver::solve_wt_lsu() {
 void MaxSolver::disjointPhase(double time_limit) {
   Assumps assumps(satsolver, bvars, summations);
   size_t len{0};
-  Weight lb_weight{0.0};
+  uint64_t lb_weight{0};
   dsjnt_cores.clear();
   log(1, "c Disjoint Phase\n");
   // don't turn off mus minimizing during disjoint phase.
@@ -537,7 +555,7 @@ void MaxSolver::disjointPhase(double time_limit) {
   // theory via seeding. We don't want disjoint to rediscover these,
   // initialize the assumed true softs with a greedy_solution.
   // As added effect, if the greedy solver respect the mutex constraints
-  // then disjointPhase will always use assumptions repecting the mutexes.
+  // then disjointPhase will always use assumptions respecting the mutexes.
 
   // Must return a solution.
   auto greedy_solution = greedySoln(true);
@@ -595,7 +613,7 @@ void MaxSolver::disjointPhase(double time_limit) {
     //   cout << "c assumption = " << assumps << "\n";
     // }
     len += conflict.size();
-    Weight min_wt{std::numeric_limits<Weight>::max()};
+    uint64_t min_wt{UINT64_MAX};
     for (auto b : conflict)
       if (bvars.wt(b) < min_wt) min_wt = bvars.wt(b);
     lb_weight += min_wt;
@@ -612,23 +630,22 @@ void MaxSolver::disjointPhase(double time_limit) {
 
   if (params.verbosity > 0) {
     cout << "c Dsjnt: #Cores " << dsjnt_cores.size() << " with total weight "
-         << wt_fmt(lb_weight) << " LB " << wt_fmt(LB()) << " UB "
-         << wt_fmt(UB()) << "\n";
+         << lb_weight << " LB " << LB() << " UB "
+         << UB() << "\n";
     if (!dsjnt_cores.empty()) {
       cout << "c Dsjnt: Avg Core Size "
            << fix4_fmt(!dsjnt_cores.empty()
-                           ? len / static_cast<double>(dsjnt_cores.size())
+                           ? static_cast<double>(len) / static_cast<double>(dsjnt_cores.size())
                            : 0)
            << "\n";
       cout << "c Dsjnt: Time " << time_fmt(cpuTime() - beginTime) << "\n";
     }
   }
-  return;
 }
 
 vector<Lit> MaxSolver::extract_costBoundinglits(const vector<Lit>& soln) const {
   // assuming unvalued non-cores bvars and summation outputs bounds
-  // cost of sat modele
+  // cost of sat model
   vector<Lit> cblits;
   for (auto l : soln)
     if (satsolver->fixedValue(l) == l_Undef &&
@@ -671,9 +688,9 @@ bool MaxSolver::allClausesSeeded_maxsat() {
          " constraints\n");
 
   vector<Lit> optimizerSoln;
-  std::pair<Weight, Optimizer_soln_status> optimizer_ret =
-      optimizer->solveBudget(optimizerSoln, 0, params.all_seeded_first_optimizer_cpu);
-  Weight optimizerLB = optimizer_ret.first;
+  std::pair<WeightEstimate, Optimizer_soln_status> optimizer_ret =
+      optimizer->solveBudget(optimizerSoln, 0, params.all_seeded_first_optimizer_cpu, Optimizer_callback_type::stop_less_than_ub);
+  WeightEstimate optimizerLB = optimizer_ret.first;
   Optimizer_soln_status optimizerStatus = optimizer_ret.second;
 
   if (optimizerStatus != Optimizer_soln_status::optimal) {
@@ -682,11 +699,11 @@ bool MaxSolver::allClausesSeeded_maxsat() {
       // optimizerLB == the cost of the model it returns is not a global
       // lower bound as it is only a feasible solution.  It is however
       // an upper bound
-      assert(optimizerLB >= 0);
+      assert(optimizerLB != InvalidEstimate);
       auto optimizerSolnWt = getWtOfBvars(optimizerSoln);
       reportOptimizer(optimizerLB, optimizerSolnWt);
       log(1, "c allClausesSeeded first trial Optimizer run solution cost =",
-          wt_fmt(optimizerSolnWt), '\n');
+          optimizerSolnWt, '\n');
       // now check the optimizer soln and extend it to a full model using
       // the sat solver.
       Assumps assumps(satsolver, bvars, summations);
@@ -715,7 +732,7 @@ bool MaxSolver::allClausesSeeded_maxsat() {
     params.abstract_greedy_cores = 0;
     if (get_greedy_conflicts(
             params.seed_all_cpu,
-            params.max_cores_before_optimizer + optimizerClauses.size()))
+            params.max_cores_before_optimizer + static_cast<int>(optimizerClauses.size())))
       return true;
 
     params.conflicts_from_ub = 2;
@@ -737,9 +754,9 @@ bool MaxSolver::allClausesSeeded_maxsat() {
 
     // now try optimizer again
     optimizerSoln.clear();
-    std::pair<Weight, Optimizer_soln_status> optimizer_ret = optimizer->solve(optimizerSoln, 0);
-    optimizerLB = optimizer_ret.first;
-    optimizerStatus = optimizer_ret.second;
+    std::pair<WeightEstimate, Optimizer_soln_status> optimizer_ret_local = optimizer->solve(optimizerSoln, 0, Optimizer_callback_type::stop_less_than_ub);
+    optimizerLB = optimizer_ret_local.first;
+    optimizerStatus = optimizer_ret_local.second;
 
     if (optimizerStatus != Optimizer_soln_status::optimal)
       printErrorAndExit(
@@ -752,11 +769,12 @@ bool MaxSolver::allClausesSeeded_maxsat() {
 
   auto optimizerSolnWt = getWtOfBvars(optimizerSoln);  // solution cost is UB
   reportOptimizer(optimizerLB, optimizerSolnWt);
-  log(1, "c Optimizer solution cost = ", wt_fmt(optimizerSolnWt),
-      " lower bound = ", wt_fmt(optimizerLB), '\n');
+  log(1, "c Optimizer solution cost = ", optimizerSolnWt,
+      " lower bound = ", optimizerLB, '\n');
   log_if(optimizerStatus == Optimizer_soln_status::optimal, 1,
          "c Optimizer found optimal solution\n");
-  if (optimizerLB >= 0) updateLB(optimizerLB);
+
+  if (optimizerLB != InvalidEstimate) updateLB(optimizerLB);
 
   // we might already have an optimal model check that first before
   // extending optimizer's solution to a model.
@@ -790,17 +808,20 @@ bool MaxSolver::allClausesSeeded_maxsat() {
   return false;
 }
 
-bool MaxSolver::iteration_is_bad(Weight desired_delta, Weight delta,
-                                 Weight gap) const {
-  return delta <= desired_delta && delta <= gap * 0.25;
+bool MaxSolver::iteration_is_bad(const WeightEstimate &desired_delta, const WeightEstimate &delta,
+                                 const WeightEstimate& gap) const {
+  if (params.optimizer == "scip_exact")
+    return delta <= desired_delta && delta.as_double() <= gap.as_double() * 0.25;
+  else
+    return delta.as_double() <= desired_delta.as_double() && delta.as_double() <= gap.as_double() * 0.25;
 }
 
 bool MaxSolver::do_abstraction() const {
   // based on progress so far decide whether or not to do abstraction
   // A finite state controller for this should be considered.
-  int iter = track_abs_triggers.deltas.size();
+  auto iter = track_abs_triggers.deltas.size();
   bool this_iteration_bad = iteration_is_bad(
-      iter == 1 ? params.initial_abstract_gap : params.abstract_gap,
+      iter == 1 ? WeightEstimate(params.initial_abstract_gap) : WeightEstimate(params.abstract_gap),
       track_abs_triggers.deltas.back(), track_abs_triggers.gaps.back());
   log(1, "c LP Bound delta = ", track_abs_triggers.deltas.back(),
       " ub-lb gap = ", track_abs_triggers.gaps.back(), " this iteration is",
@@ -829,7 +850,7 @@ bool MaxSolver::do_abstraction() const {
       (track_abs_triggers.did_abstraction.size() > 2) &&
       *(track_abs_triggers.did_abstraction.end() - 3);
   bool prev_iteration_good = !prev_iteration_from_abstraction &&
-      !iteration_is_bad(params.abstract_gap,
+      !iteration_is_bad(WeightEstimate(params.abstract_gap),
                         *(track_abs_triggers.deltas.end() - 2),
                         *(track_abs_triggers.gaps.end() - 2));
   log(1, "c previous iteration was ", prev_iteration_good ? "good." : "bad.",
@@ -844,16 +865,16 @@ void MaxSolver::seqOfSAT_maxsat() {
   vector<double> lp_solvals;
   vector<double> lp_redvals;
   vector<Var> optimizer_vars;
-  Weight lp_objval{};
-  Weight lp_delta{};
-  Weight prev_lp_bnd{};
+  WeightEstimate lp_objval{0, 0};
+  WeightEstimate lp_delta{0, 0};
+  WeightEstimate prev_lp_bnd{0, 0};
   // for loop control
   int iteration{-1};
   int n_abs{};
-  Weight prev_optimizer_solution_obj{};
+  uint64_t prev_optimizer_solution_obj{};
   bool optimizer_found_optimum{false};
 
-  while (1) {
+  while (true) {
     log(1, "c **********Iter: ", ++iteration,
         " Elapsed Time = ", time_fmt(cpuTime() - globalStartTime), '\n');
     // update Optimizer and LP model
@@ -865,12 +886,13 @@ void MaxSolver::seqOfSAT_maxsat() {
 
     // Try LP reduced cost fixing before calling optimizer.
     if (params.lp_harden) {
-      prev_lp_bnd = (lp_objval >= 0) ? lp_objval : 0;
+      prev_lp_bnd = (lp_objval != InvalidEstimate) ? lp_objval : WeightEstimate(0, 0);
       lp_objval =
           optimizer->solve_lp_relaxation(lp_solvals, lp_redvals, optimizer_vars);
-      have_lp_soln = lp_objval >= 0;
-      lp_delta = (lp_objval >= 0) ? lp_objval - prev_lp_bnd : 0;
-      if (lp_objval > 0)
+      have_lp_soln = lp_objval  != InvalidEstimate;
+      lp_delta = (lp_objval  != InvalidEstimate) ? lp_objval - prev_lp_bnd : WeightEstimate{0, 0};
+
+      if (have_lp_soln && lp_objval > WeightEstimate{0, 0})
         if (tryHarden_with_lp_soln(lp_objval, lp_redvals, optimizer_vars)) {
           new_optimizer_constraints += optimizerAddNewForcedBvars();
           if (check_termination("LP-Bound == UB")) return;
@@ -892,52 +914,53 @@ void MaxSolver::seqOfSAT_maxsat() {
     // satisfy the SAT model.  In this case we want to ensure that
     // when Optimizer is called again it returns a better model than the
     // last time...to prevent cycling
-    Weight optimizer_UB;
+    uint64_t optimizer_UB;
     if (optimizer_found_optimum || prev_optimizer_solution_obj == 0 ||
         new_optimizer_constraints)
       optimizer_UB = UB();
     else
-      optimizer_UB = fmin(prev_optimizer_solution_obj, UB());
+      optimizer_UB = min(prev_optimizer_solution_obj, UB());
 
-    std::pair<Weight, Optimizer_soln_status> optimizer_ret =
-        optimizer->solve(optimizerSoln, optimizer_UB);
-    Weight optimizerLB = optimizer_ret.first;
+    std::pair<WeightEstimate, Optimizer_soln_status> optimizer_ret =
+        optimizer->solve(optimizerSoln, optimizer_UB, Optimizer_callback_type::stop_less_than_ub);
+    WeightEstimate optimizerLB = optimizer_ret.first;
     Optimizer_soln_status optimizerStatus = optimizer_ret.second;
     if (optimizerStatus != Optimizer_soln_status::feasible &&
         optimizerStatus != Optimizer_soln_status::optimal) {
       printErrorAndExit("c ERROR: Optimizer::solve() failed");
     }
 
-    if(lp_objval > optimizerLB)
+    if(lp_objval != InvalidEstimate && lp_objval > optimizerLB)
       updateLB(lp_objval);
     else
       updateLB(optimizerLB);
+
     auto optimizerSolnWt = getWtOfBvars(optimizerSoln);
     prev_optimizer_solution_obj = optimizerSolnWt;
     reportOptimizer(optimizerLB, optimizerSolnWt);
     optimizer_found_optimum = optimizerStatus == Optimizer_soln_status::optimal;
-    log(1, "c Optimizer solution cost = ", wt_fmt(optimizerSolnWt),
-        " lower bound = ", wt_fmt(optimizerLB), '\n');
+    log(1, "c Optimizer solution cost = ", optimizerSolnWt,
+        " lower bound = ", optimizerLB, '\n');
     log_if(optimizer_found_optimum, 1,
            "c Optimizer found optimal solution to its current model", '\n');
-    log(1, "c after Optimizer bnds: LB = ", wt_fmt(LB()), " UB = ", wt_fmt(UB()),
-        " GAP =", wt_fmt(UB() - LB()), '\n');
+    log(1, "c after Optimizer bnds: LB = ", LB(), " UB = ", UB(),
+        " GAP =", LB().abs_diff(UB()), '\n');
     if (check_termination("LB >= UB")) return;
 
     // Check to see if we need to abstract the b-vars
 
     if (params.abstract) {
       if (!have_lp_soln) {
-        prev_lp_bnd = (lp_objval >= 0) ? lp_objval : 0;
+        prev_lp_bnd = (lp_objval != InvalidEstimate) ? lp_objval : WeightEstimate(0, 0);;
         lp_objval =
             optimizer->solve_lp_relaxation(lp_solvals, lp_redvals, optimizer_vars);
-        have_lp_soln = lp_objval >= 0;
-        lp_delta = (lp_objval >= 0) ? lp_objval - prev_lp_bnd : 0;
+        have_lp_soln = lp_objval != InvalidEstimate;
+        lp_delta = (lp_objval != InvalidEstimate) ? lp_objval - prev_lp_bnd : WeightEstimate(0, 0);
       }
-      if (lp_objval > 0) {
+      if (lp_objval > WeightEstimate(0, 0)) {
         track_abs_triggers.n_constraints.push_back(new_optimizer_constraints);
         track_abs_triggers.deltas.push_back(lp_delta);
-        track_abs_triggers.gaps.push_back(UB() - LB());
+        track_abs_triggers.gaps.push_back(params.optimizer == "scip_exact" ? WeightEstimate(UB()) - LB() : WeightEstimate(static_cast<long double>(UB())) - LB());
         track_abs_triggers.did_abstraction.push_back(false);
         if (do_abstraction()) {
           track_abs_triggers.did_abstraction.back() = true;
@@ -951,8 +974,8 @@ void MaxSolver::seqOfSAT_maxsat() {
 
           if (haveUBModel && check_termination("building summations")) return;
           ++n_abs;
-        } else if (iteration_is_bad(params.abstract_gap, lp_delta,
-                                    UB() - LB()) &&
+        } else if (iteration_is_bad(WeightEstimate(params.abstract_gap), lp_delta,
+                                     LB().abs_diff(params.optimizer == "scip_exact"? UB() : static_cast<long double>(UB()))) &&
                    !summations->all_summations_exhausted()) {
           summations->exhaust_top_level();
         }
@@ -971,23 +994,23 @@ void MaxSolver::seqOfSAT_maxsat() {
       return;
 
     // generate conflicts from greedy solutions.
-    max_cores_remaining = params.max_cores_before_optimizer - optimizerClauses.size();
+    max_cores_remaining = static_cast<int>(params.max_cores_before_optimizer - optimizerClauses.size());
     if (max_cores_remaining > 0 && cpuTime() < optimizer_iter_max_time)
       if (get_greedy_conflicts(optimizer_iter_max_time, max_cores_remaining))
         return;
 
     // generate conflicts from other optimizer solutions
     // from optimizer
-    max_cores_remaining = params.max_cores_before_optimizer - optimizerClauses.size();
+    max_cores_remaining = static_cast<int>(params.max_cores_before_optimizer - optimizerClauses.size());
     if (max_cores_remaining > 0 && cpuTime() < optimizer_iter_max_time) {
-      auto gap = fabs(UB() - optimizerSolnWt) - absGap;
+      auto gap = static_cast<long double>(max(UB(), optimizerSolnWt) - min(UB(), optimizerSolnWt)) - absGap;
       if (get_populate_conflicts(optimizer_iter_max_time, max_cores_remaining,
                                  gap <= absGap ? 0.0 : gap))
         return;
     }
 
     // if necessary and possible   .. get conflicts from new UB
-    max_cores_remaining = params.max_cores_before_optimizer - optimizerClauses.size();
+    max_cores_remaining = static_cast<int>(params.max_cores_before_optimizer - optimizerClauses.size());
     if (max_cores_remaining > 0 && cpuTime() < optimizer_iter_max_time)
       if (get_ub_conflicts(optimizer_iter_max_time)) return;
   }
@@ -1004,7 +1027,7 @@ bool MaxSolver::get_optimizer_conflicts(const vector<Lit>& optimizerSoln, char t
   if (params.verbosity > 1)
     cout << "c get_optimizer_conflict processing "
          << (type == 'p' ? "populated " : "optimizer") << "solution of cost "
-         << wt_fmt(getWtOfBvars(optimizerSoln)) << "\n";
+         << getWtOfBvars(optimizerSoln) << "\n";
 
   // compute conflict from abstract soln if requested
   bool found_abstract_solution{false};
@@ -1033,7 +1056,7 @@ bool MaxSolver::get_optimizer_conflicts(const vector<Lit>& optimizerSoln, char t
 
   if (!found_abstract_solution || params.abstract_optimizer_cores > 1) {
     n_conf = get_seq_of_conflicts(optimizerSoln,
-                                  (optimizerClauses.empty() && optimizerClauses.empty()
+                                  (optimizerClauses.empty()
                                        ? params.noLimit
                                        : params.optcores_cpu_per),
                                   params.optcores_cpu_per, timeout, max_cores);
@@ -1056,7 +1079,7 @@ bool MaxSolver::get_greedy_conflicts(double timeout, int max_cores) {
   int total_a_conflicts{0};
   if (params.verbosity > 0) cout << "c finding conflicts from greedy\n";
 
-  while (1) {
+  while (true) {
     // Don't need to use greedy and don't need a solution
     // if no new solution is available
     if (max_cores <= 0 || cpuTime() > timeout) break;
@@ -1065,7 +1088,7 @@ bool MaxSolver::get_greedy_conflicts(double timeout, int max_cores) {
 
     auto greedy_solution = greedySoln(false);
     ++iter;
-    if (!greedy_solution.size()) break;
+    if (greedy_solution.empty()) break;
     if (params.verbosity > 1) cout << "c Greedy Solution # " << iter << "\n";
 
     if (params.abstract_greedy_cores != 1) {
@@ -1173,7 +1196,7 @@ vector<Lit> MaxSolver::abstractSolution(const vector<Lit>& concrete_soln) {
                           [&](Lit l) { return summations->isSinput(l); });
   abs_soln.erase(e, abs_soln.end());
 
-  for (size_t tidx = 0; tidx < sum_present.size(); tidx++)
+  for (int tidx = 0; tidx < static_cast<int>(sum_present.size()); tidx++)
     if (sum_present[tidx]) {
       int n_true =
           std::max(sum_n_true_inputs[tidx], summations->get_n_true_outs(tidx));
@@ -1191,7 +1214,7 @@ vector<Lit> MaxSolver::abstractSolution(const vector<Lit>& concrete_soln) {
   return abs_soln;
 }
 
-bool MaxSolver::tryHarden_with_lp_soln(const Weight lp_objval,
+bool MaxSolver::tryHarden_with_lp_soln(const WeightEstimate lp_objval,
                                        vector<double>& lp_redvals,
                                        vector<Var>& optimizer_vars) {
   // Try to harden some of the soft clauses with information
@@ -1209,28 +1232,44 @@ bool MaxSolver::tryHarden_with_lp_soln(const Weight lp_objval,
 
   updateLB(lp_objval);
 
-  if (fabs(UB() - LB()) <= absGap || LB() > UB() + absGap) return some_forced;
-  if (lp_objval + bvars.maxWt() + 0.01 < UB()) return some_forced;
+  if (params.optimizer == "scip_exact") {
+    if (LB().abs_diff(UB()).as_double() <= absGap || LB() > WeightEstimate(UB()) + absGap) return some_forced;
+    if (lp_objval + bvars.maxWt() + 0.01 < WeightEstimate(UB())) return some_forced;
+  } else {
+    if (fabs(LB().as_double() - static_cast<long double>(UB())) <= absGap
+      || LB().as_double() > static_cast<long double>(UB()) + absGap) return some_forced;
+    if (lp_objval.as_double() + static_cast<long double>(bvars.maxWt()) + 0.01 < static_cast<long double>(UB())) return some_forced;
+  }
 
   for (auto blit : bvars.getCoreLits()) {
     if (sign(blit)) cout << "c ERROR blits not all positive!\n";
     if (satsolver->fixedValue(blit) != l_Undef || optimizer->lit_in_optimizer(blit))
       continue;
-    if (lp_objval + bvars.wt(blit) > UB() + 0.01 ||
-        (fabs(lp_objval + bvars.wt(blit) - UB()) < 0.001 &&
-         UBmodel[var(blit)] == l_False)) {
+
+    auto can_harden = false;
+    if (params.optimizer == "scip_exact") {
+      if (lp_objval + bvars.wt(blit) > WeightEstimate(UB(), 0.01) || ((lp_objval + bvars.wt(blit)).abs_diff(UB()).as_double() < 0.001 && UBmodel[var(blit)] == l_False))
+        can_harden = true;
+    } else {
+      if (lp_objval.as_double() + static_cast<long double>(bvars.wt(blit)) > static_cast<long double>(UB()) + 0.01 ||
+        (fabs(lp_objval.as_double() + static_cast<long double>(bvars.wt(blit)) - static_cast<long double>(UB())) < 0.001 &&
+         UBmodel[var(blit)] == l_False))
+        can_harden = true;
+    }
+
+    if (can_harden) {
       satsolver->addClause(~blit);
       ++n_softs_forced_hard_not_in_optimizer;
     }
   }
 
-  for (size_t i = 0; i < optimizer_vars.size(); i++) {
+  for (size_t i = 0; i < optimizer_vars.size() && params.lp_harden_reduced; i++) {
     Var v = optimizer_vars[i];
     if (satsolver->fixedValue(v) != l_Undef) { continue; }
     if (lp_redvals[i] > 0) {
       // var true incurs cost
-      if (lp_redvals[i] + lp_objval > UB() + 0.01 ||
-          (fabs(lp_redvals[i] + lp_objval - UB()) < 0.001 &&
+      if (lp_objval.as_double() + lp_redvals[i] > static_cast<long double>(UB()) + 0.01 ||
+          (fabs(lp_objval.as_double() + lp_redvals[i] - static_cast<long double>(UB())) < 0.001 &&
            UBmodel[v] == l_False)) {
         // Lp is subject to rounding error. Greater than UB if gt by at least
         // 0.01 equal to UB if within 0.001
@@ -1251,8 +1290,8 @@ bool MaxSolver::tryHarden_with_lp_soln(const Weight lp_objval,
       }
     } else if (lp_redvals[i] < 0) {
       // var should be at its upper bound
-      if (lp_objval - lp_redvals[i] > UB() + 0.01 ||
-          (fabs(lp_objval - lp_redvals[i] - UB()) < 0.001 &&
+      if (lp_objval.as_double() - lp_redvals[i] > static_cast<long double>(UB()) + 0.01 ||
+          (fabs(lp_objval.as_double() - static_cast<long double>(UB()) - lp_redvals[i]) < 0.001 &&
            UBmodel[v] == l_True)) {
         satsolver->addClause(mkLit(v));
         if (bvars.isBvar(v))
@@ -1304,7 +1343,7 @@ bool MaxSolver::get_ub_conflicts(double timeout) {
   // conflicts have not yet been generated before.
   if (!have_new_UB_model || !params.conflicts_from_ub) return false;
   if (params.conflicts_from_ub < 2 &&
-      fabs(UB() - LB()) > 3 * theWcnf->minSftWt() && optimizerClauses.size() >= 35)
+      LB().abs_diff(UB()) > WeightEstimate(3 * theWcnf->minSftWt()) && optimizerClauses.size() >= 35)
     return false;
   log(1, "c Finding conflicts from UB", '\n');
   vector<Lit> ub_false, ub_true;  // store true and false b-lits (true and
@@ -1314,7 +1353,7 @@ bool MaxSolver::get_ub_conflicts(double timeout) {
   vector<Lit> conflict;
 
   // init true and false softs in ubmodel
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     Lit blit = bvars.litOfCls(i);  // blit = false <==> soft is true
     if (satsolver->fixedValue(blit) == l_Undef) {
       if (UBmodelSofts[i] == l_True)
@@ -1384,7 +1423,7 @@ int MaxSolver::get_seq_of_conflicts(const vector<Lit>& solution,
   vector<Lit> conflict;
   int n_conf{0};
   // cout << "satsolve_min\n";
-  while (1) {
+  while (true) {
     // cout << "get_seq_of_conflicts satsolve. sat_cpu = "
     //      << (n_conf ? other_cores_cpu_lim: first_core_cpu_lim)
     //      << " n_conf = " << n_conf
@@ -1425,21 +1464,21 @@ bool MaxSolver::get_populate_conflicts(double timeout, int max_cores,
   if (!params.trypop) return false;
   if (params.trypop < 2 && optimizerClauses.size() >= 3500) return false;
   log(1, "c finding conflicts from optimizer populated solutions\n");
-  int n_conf = optimizerClauses.size();
+  auto n_conf = optimizerClauses.size();
   int nsolns = optimizer->populate(params.optimizer_pop_cpu_lim, gap);
   log(2, "c populate found ", nsolns, " solutions\n");
   auto cores_remaining = max_cores;
   vector<Lit> optimizerSoln;
   for (int i = 0; i < nsolns; i++) {
     optimizer->getPopulatedSolution(i, optimizerSoln);
-    if (optimizerSoln.size() == 0) {
+    if (optimizerSoln.empty()) {
       log(0, "c WARNING Optimizer populate could not find solution\n");
       continue;
     }
     log(2, "c getting conflicts from solution #", i, '\n');
     if (get_optimizer_conflicts(optimizerSoln, 'p', timeout, cores_remaining))
       return true;
-    cores_remaining = max_cores - (optimizerClauses.size() - n_conf);
+    cores_remaining = max_cores - static_cast<int>(optimizerClauses.size() - n_conf);
     if (cores_remaining <= 0 || cpuTime() > timeout) return false;
   }
   log(1, "c populate found ", optimizerClauses.size() - n_conf, " conflicts\n");
@@ -1509,7 +1548,7 @@ Lit MaxSolver::maxOccurring(const vector<Lit>& core) {
 
 void MaxSolver::incrBLitOccurrences(const vector<Lit>& core) {
   // all lits in core should be bvars!
-  if (core.size() > static_cast<size_t>(top_freq)) { top_freq = core.size(); }
+  if (core.size() > static_cast<size_t>(top_freq)) { top_freq = static_cast<int>(core.size()); }
   for (auto l : core) { bLitOccur[bvars.toIndex(l)] += 1; }
 }
 
@@ -1616,26 +1655,26 @@ void MaxSolver::satSolverAddBvarsFromSofts() {
 
 int MaxSolver::optimizerAddNewClauses() {
   auto n_new_constraints = optimizerClauses.size();
-  double totalLits = optimizerClauses.total_size();
+  auto totalLits = static_cast<double>(optimizerClauses.total_size());
   log(1, "c Optimizer: += ", optimizerClauses.size(), " Average size = ",
-      fix4_fmt(optimizerClauses.size() ? totalLits / optimizerClauses.size() : 0),
+      fix4_fmt(!optimizerClauses.empty() ? totalLits / static_cast<double>(optimizerClauses.size()) : 0),
       '\n');
   for (size_t i = 0; i < optimizerClauses.size(); i++) {
     optimizerAddCls(optimizerClauses.getVec(i));
   }
   optimizerClauses.clear();
-  return n_new_constraints;
+  return static_cast<int>(n_new_constraints);
 }
 
 int MaxSolver::greedyAddNewClauses() {
   auto n_new_constraints = greedyClauses.size();
 
   if (params.verbosity > 1) {
-    double totalLits = greedyClauses.total_size();
+    auto totalLits = static_cast<double>(greedyClauses.total_size());
     cout << "c GREEDY: += " << greedyClauses.size();
-    if (greedyClauses.size())
+    if (!greedyClauses.empty())
       cout << " Clauses. Average size ="
-           << fix4_fmt(greedyClauses.size() ? totalLits / greedyClauses.size()
+           << fix4_fmt(!greedyClauses.empty() ? totalLits / static_cast<double>(greedyClauses.size())
                                             : 0);
     cout << "\n";
   }
@@ -1643,7 +1682,7 @@ int MaxSolver::greedyAddNewClauses() {
     greedysolver->addClause(greedyClauses.getVec(i));
   }
   greedyClauses.clear();
-  return n_new_constraints;
+  return static_cast<int>(n_new_constraints);
 }
 
 void MaxSolver::processMutexes() {
@@ -1666,7 +1705,7 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
 
   bool is_core, is_ncore, is_mixed;
   for (bool hards : {true, false})
-    for (size_t i = 0; i < (hards ? theWcnf->nHards() : theWcnf->nSofts());
+    for (int i = 0; i < static_cast<int>(hards ? theWcnf->nHards() : theWcnf->nSofts());
          i++) {
       vector<Lit> seedingCls;
       seedingCls = hards ? theWcnf->getHard(i) : theWcnf->getSoft(i);
@@ -1694,7 +1733,7 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
         seedingCls.clear();
       }
 
-      if (seedingCls.size() > 0) {
+      if (!seedingCls.empty()) {
         if (is_core)
           optimizer_cores.push_back(std::move(seedingCls));
         else if (is_ncore)
@@ -1721,7 +1760,7 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
   // Short constraints before long ones.
 
   auto vecSizeLt = [](const vector<Lit>& v1, const vector<Lit>& v2) {
-    return v1.size() < v2.size();
+    return v1.size() < v2.size() || (v1.size() == v2.size() && (&v1 < &v2));
   };
 
   sort(optimizer_cores.begin(), optimizer_cores.end(), vecSizeLt);
@@ -1737,7 +1776,7 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
       tl += c[nAdd].size();
       seeding_clauses.push_back(std::move(c[nAdd]));
     }
-    lim -= c.size();
+    lim -= static_cast<int>(c.size());
     return tl;
   };
 
@@ -1758,16 +1797,16 @@ vector<vector<Lit>> MaxSolver::find_seeding_clauses(Seed_type seed_type) {
   if (params.verbosity > 0) {
     cout << "c EqSeed: #seeded constraints " << initial_limit - limit << "\n";
     cout << "c EqSeed: cores            " << n_cores << " Ave length "
-         << fix4_fmt(n_cores ? l_cores / static_cast<float>(n_cores) : 0.0)
+         << fix4_fmt(n_cores ? static_cast<float>(l_cores )/ static_cast<float>(n_cores) : 0.0)
          << "\n";
     cout << "c EqSeed: non-cores        " << n_ncores << " Ave length "
-         << fix4_fmt(n_ncores ? l_ncores / static_cast<float>(n_ncores) : 0.0)
+         << fix4_fmt(n_ncores ? static_cast<float>(l_ncores )/ static_cast<float>(n_ncores) : 0.0)
          << "\n";
     cout << "c EqSeed: mixed cores      " << n_mixed << " Ave length "
-         << fix4_fmt(n_mixed ? l_mixed / static_cast<float>(n_mixed) : 0.0)
+         << fix4_fmt(n_mixed ? static_cast<float>(l_mixed) / static_cast<float>(n_mixed) : 0.0)
          << "\n";
     cout << "c EqSeed: ordinary clauses " << n_ordinary << " Ave length "
-         << fix4_fmt(n_ordinary ? l_ordinary / static_cast<float>(n_ordinary)
+         << fix4_fmt(n_ordinary ? static_cast<float>(l_ordinary) / static_cast<float>(n_ordinary)
                                 : 0.0)
          << "\n";
     if (allClausesSeeded) cout << "c All clauses can be seeded\n";
@@ -1785,9 +1824,9 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
     if (signum >= 0) { cout << "c INTERRUPTED signal " << signum << "\n"; }
     if (!solved) {
       cout << "c unsolved\n";
-      cout << "c Best LB Found: " << wt_fmt(LB() + theWcnf->baseCost()) << "\n";
-      cout << "c Best UB Found: " << wt_fmt(UB() + theWcnf->baseCost()) << "\n";
-      Weight solnCost;
+      cout << "c Best LB Found: " << LB() + theWcnf->baseCost() << "\n";
+      cout << "c Best UB Found: " << UB() + theWcnf->baseCost() << "\n";
+      uint64_t solnCost;
       int nfalseSofts{};
       // note that since we don't encode an equivalance between the bvars and
       // the corresponding soft clauses, the UB model could have bvars sets to
@@ -1799,7 +1838,7 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
       } else {
         solnCost = UB() + theWcnf->baseCost();
       }
-      cout << "o " << wt_fmt(solnCost) << "\n";
+      cout << "o " << solnCost << "\n";
       cout << "s UNKNOWN\n";
       if (haveUBModel) {
         if (params.printBstSoln) {
@@ -1819,7 +1858,7 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
                          : 0)
          << " % successful)\n";
     cout << "c SAT: Minimize time " << time_fmt(muser->total_time()) << " ("
-         << time_fmt(satsolver->total_time() ? muser->total_time() * 100.0 /
+         << time_fmt(satsolver->total_time() > 0.0 ? muser->total_time() * 100.0 /
                              (satsolver->total_time())
                                              : 0)
          << "%)\n";
@@ -1841,14 +1880,14 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
       cout << "c Optimizer: #constraints " << optimizer->nCnstr() << "\n";
       if (optimizer->nCnstr())
         cout << "c Optimizer: Avg constraint size "
-             << fix4_fmt(optimizer->totalCnstrSize() /
+             << fix4_fmt(static_cast<double>(optimizer->totalCnstrSize()) /
                          static_cast<double>(optimizer->nCnstr()))
              << "\n";
       cout << "c Optimizer: #non-core constraints " << optimizer->nNonCores() << "\n";
       if (optimizer->nNonCores())
         cout << "c Optimizer: Ave non-core size "
-             << fix4_fmt(optimizer->nNonCores() ? (optimizer->totalNonCore()) /
-                                 (double)optimizer->nNonCores()
+             << fix4_fmt(optimizer->nNonCores() ? static_cast<double>(optimizer->totalNonCore()) /
+                                 static_cast<double>(optimizer->nNonCores())
                                             : 0)
              << "\n";
 
@@ -1895,10 +1934,10 @@ void MaxSolver::printStatsAndExit(int signum, int exitType) {
   _exit(exitType);
 }
 
-void MaxSolver::reportOptimizer(Weight optimizerLB, Weight solnWt) {
+void MaxSolver::reportOptimizer(WeightEstimate optimizerLB, uint64_t solnWt) {
   if (params.verbosity > 0) {
-    cout << "c Optimizer returns incumbent with cost " << wt_fmt(solnWt)
-         << " and lower bound of " << wt_fmt(optimizerLB)
+    cout << "c Optimizer returns incumbent with cost " << solnWt
+         << " and lower bound of " << optimizerLB
          << " time = " << time_fmt(optimizer->solveTime()) << "\n";
   }
 }
@@ -1915,8 +1954,8 @@ void MaxSolver::reportSAT_min(lbool result, double iTime, size_t orig_size,
   }
 }
 
-void MaxSolver::reportForced(const vector<Lit>& forced, Weight wt) {
-  if (params.verbosity > 0 && forced.size() > 0) {
+void MaxSolver::reportForced(const vector<Lit>& forced, uint64_t wt) {
+  if (params.verbosity > 0 && !forced.empty()) {
     cout << "c Forced Soft Clauses (#" << forced.size() << ", wt = " << wt
          << "\n";
     if (params.verbosity > 2) outputConflict(forced);
@@ -1941,7 +1980,7 @@ lbool MaxSolver::satsolve_min(const Assumps& inAssumps,
   if (result == l_False) {
     if (params.min_type == 1 && outConflict.size() > 2) {
       minimize_muser(outConflict, mus_cpu_lim);
-      amountConflictMin += origsize - outConflict.size();
+      amountConflictMin += static_cast<int>(origsize - outConflict.size());
       if (params.verbosity > 2) {
         cout << "c satsolve_min after minimizer conflict size = "
              << outConflict.size() << " origsize = " << origsize << "\n";
@@ -2050,18 +2089,19 @@ void MaxSolver::check_mus(vector<Lit>& con) {
 
   // std::sort(con.begin(), con.end(), mConf);
   assumps.clear();
-  for (size_t i = 0; i < con.size(); i++) assumps.push_back(~con[i]);
+  for (auto i : con) assumps.push_back(~i);
+
   if (satsolver->solve(assumps, tmp) == l_True)
     cout << "check_mus: ERROR mus not unsatisfiable\n";
 
-  while (con.size() > 0) {
+  while (!con.empty()) {
     Lit min = con.back();
     con.pop_back();
 
     assumps.clear();
-    for (size_t i = 0; i < critical.size(); i++)
-      assumps.push_back(~critical[i]);
-    for (size_t i = 0; i < con.size(); i++) assumps.push_back(~con[i]);
+    for (auto i : critical)
+      assumps.push_back(~i);
+    for (auto i : con) assumps.push_back(~i);
 
     if (satsolver->solve(assumps, tmp) == l_True) {
       // min was critical
@@ -2084,8 +2124,8 @@ void MaxSolver::check_mus(vector<Lit>& con) {
 
 void MaxSolver::outputConflict(const vector<Lit>& con) {
   cout << "conflict clause (" << con.size() << "): ";
-  for (size_t i = 0; i < con.size(); i++)
-    cout << con[i] << ':' << satsolver->fixedValue(con[i]) << ' ';
+  for (auto i : con)
+    cout << i << ':' << satsolver->fixedValue(i) << ' ';
   cout << "\n";
 }
 
@@ -2098,8 +2138,8 @@ bool MaxSolver::deleteLearntTest(const vector<Lit>& c) const {
   // keep hard learnts
   // if (!params.delete_hard_learnts) {
   bool containsBVar = false;
-  for (size_t i = 0; i < c.size(); i++) {
-    if (bvars.isBvar(c[i])) {
+  for (const auto i : c) {
+    if (bvars.isBvar(i)) {
       containsBVar = true;
       break;
     }
@@ -2112,11 +2152,11 @@ bool MaxSolver::deleteLearntTest(const vector<Lit>& c) const {
 void MaxSolver::unsatFound() {
   cout << "c Hard Clauses are UNSAT.\n";
   cout << "s UNSATISFIABLE\n";
-  updateLB(theWcnf->totalWt() + 1);
+  updateLB(WeightEstimate(theWcnf->totalWt() + 1));
   unsat = true;
   solved = true;
-  cout << "c Final LB: " << wt_fmt(LB()) << "\n";
-  cout << "c Final UB: " << wt_fmt(UB()) << "\n";
+  cout << "c Final LB: " << LB() << "\n";
+  cout << "c Final UB: " << UB() << "\n";
   cout << std::flush;
 }
 
@@ -2125,25 +2165,49 @@ void MaxSolver::optFound(const std::string& reason) {
   // the following works only because all of the transformations
   // preformed by WCNF are cost preserving. Otherwise we should
   // convert the UBmodel to the input file model and take its cost.
-  Weight solCost = UB() + theWcnf->baseCost();
+  uint64_t solCost = UB() + theWcnf->baseCost();
   // cout << "UB(): " << UB() << "\n";
   // cout << "theWcnf->baseCost(): " << theWcnf->baseCost() << "\n";
-  cout << "o " << wt_fmt(solCost) << "\n";
-  cout << "s OPTIMUM FOUND\n";
-  solved = true;
-  if (params.printSoln) printSolution(UBmodel);
+
   if (params.chkSoln) {
     int nfalseSofts;
-    Weight model_cost = theWcnf->checkModel(UBmodel, nfalseSofts);
-    if (fabs(model_cost - solCost) > absGap)
-      cout << "c ERROR incorrect model cost reported\n"
-           << "c model cost = " << wt_fmt(model_cost)
-           << " computed cost = " << wt_fmt(solCost) << "(UB = " << wt_fmt(UB())
-           << " basecost = " << wt_fmt(theWcnf->baseCost())
-           << ") difference = " << wt_fmt(model_cost - solCost) << std::endl;
-    else
-      cout << "c Solved: Number of falsified softs = " << nfalseSofts << "\n";
+    uint64_t model_cost = theWcnf->checkModel(UBmodel, nfalseSofts);
+    if (theWcnf->isUsingMaxPre()) {
+      //Weight pp_model_cost = theWcnf->checkPreprocessingModel(UBmodel, nfalseSofts) + theWcnf->baseCost();
+      uint64_t pp_model_cost = theWcnf->checkPreprocessingModel(UBmodel, nfalseSofts);
+
+      if (static_cast<long double>(max(pp_model_cost, solCost) - min(pp_model_cost, solCost)) > absGap) {
+        cout << "c ERROR incorrect model cost reported\n"
+            << "c model cost = " << pp_model_cost
+            << " computed cost = " << solCost << "(UB = " << UB()
+            << " basecost = " << theWcnf->baseCost()
+            << ") difference = " << max(pp_model_cost, solCost) - min(pp_model_cost, solCost) << std::endl;
+      } else {
+        cout << "c Solved: Number of falsified softs = " << nfalseSofts << "\n";
+      }
+      cout << "o " << model_cost << "\n";
+      cout << "s OPTIMUM FOUND\n";
+    } else {
+      if (static_cast<long double>(max(model_cost, solCost) - min(model_cost, solCost)) > absGap) {
+        cout << "c ERROR incorrect model cost reported\n"
+             << "c model cost = " << model_cost
+             << " computed cost = " << solCost << "(UB = " << UB()
+             << " basecost = " << theWcnf->baseCost()
+             << ") difference = " << max(model_cost, solCost) - min(model_cost, solCost)  << std::endl;
+      } else {
+        cout << "c Solved: Number of falsified softs = " << nfalseSofts << "\n";
+      }
+    }
+
   }
+  if(!(theWcnf->isUsingMaxPre())){
+    cout << "o " << solCost << "\n";
+    cout << "s OPTIMUM FOUND\n";
+  }
+
+  solved = true;
+  if (params.printSoln) printSolution(UBmodel);
+
   cout << std::flush;
 }
 
@@ -2152,21 +2216,21 @@ void MaxSolver::checkModel(const std::string& location) {
     cout << "c CHECKING model found at " << location << "\n";
     int nfalseSofts;
     auto soln_cost{theWcnf->checkModel(UBmodel, nfalseSofts)};
-    cout << "c Model reported has cost " << wt_fmt(soln_cost) << " falsifying "
+    cout << "c Model reported has cost " << soln_cost << " falsifying "
          << nfalseSofts << " softs.\n";
-    cout << "c UB cost = " << wt_fmt(UB())
-         << " base cost = " << wt_fmt(theWcnf->baseCost())
-         << " totalclswt = " << wt_fmt(theWcnf->totalClsWt()) << '\n';
-    cout << " Diff = " << wt_fmt((UB() + theWcnf->baseCost()) - soln_cost)
+    cout << "c UB cost = " << UB()
+         << " base cost = " << theWcnf->baseCost()
+         << " totalclswt = " << theWcnf->totalClsWt() << '\n';
+    cout << " Diff = " <<  (UB() + theWcnf->baseCost() >= soln_cost ? UB() + theWcnf->baseCost() - soln_cost : -1 * static_cast<int64_t>(soln_cost - UB() - theWcnf->baseCost()))
          << '\n';
   }
 }
 
 void MaxSolver::printCurClause(const vector<Lit>& cls) {
   cout << '[';
-  for (auto i = cls.begin(); i != cls.end() - 1; i++)
+  for (auto i = cls.begin(); i != cls.end() - 1; ++i)
     cout << *i << ':' << satsolver->fixedValue(*i) << ", ";
-  if (cls.size() > 0)
+  if (!cls.empty())
     cout << cls.back() << ':' << satsolver->fixedValue(cls.back());
   cout << ']';
 }
@@ -2227,7 +2291,7 @@ void MaxSolver::configBvar(Var bvar, SatSolver* slv) {
 }
 
 void MaxSolver::addHards(SatSolver* slv) {
-  for (size_t i = 0; i < theWcnf->nHards(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nHards()); i++) {
     for (auto lt : theWcnf->hards()[i])
       if (bvars.isBvar(lt) || (params.mx_seed_originals && bvars.inMutex(lt)))
         configBvar(var(lt), slv);
@@ -2236,7 +2300,7 @@ void MaxSolver::addHards(SatSolver* slv) {
 }
 
 void MaxSolver::addSofts(SatSolver* slv) {
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     Lit blit = bvars.litOfCls(i);
     /*cout << "Soft clause " << i << ' ' << theWcnf->getSoft(i) << "\n"
       << "blit = " << blit << "\n";*/
@@ -2247,7 +2311,7 @@ void MaxSolver::addSofts(SatSolver* slv) {
       sftCls.push_back(blit);
       // printCurClause(sftCls);
       // cout << "\n";
-      for (auto lt : sftCls)
+      for (const auto lt : sftCls)
         if (bvars.isBvar(lt) || (params.mx_seed_originals && bvars.inMutex(lt)))
           configBvar(var(lt), slv);
       slv->addClause(sftCls);
@@ -2265,7 +2329,7 @@ void MaxSolver::addSoftEqs(SatSolver* slv, bool removable) {
     eqCvarPos = mkLit(eqCvar);
   }
   int n_eqs{};
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     if (theWcnf->softSize(i) <= 1) continue;
     Lit bneg = ~bvars.litOfCls(i);
     for (auto l : theWcnf->softs()[i]) {
@@ -2282,7 +2346,7 @@ void MaxSolver::addSoftEqs(SatSolver* slv, bool removable) {
 
 void MaxSolver::initSftSatisfied() {
   vector<vector<int>> satByLit(theWcnf->nVars() * 2, vector<int>{});
-  for (size_t i = 0; i < theWcnf->nSofts(); i++)
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++)
     for (auto lt : theWcnf->softs()[i]) satByLit[toInt(lt)].push_back(i);
   for (auto& v : satByLit) sftSatisfied.addVec(v);
   // Debug
@@ -2292,7 +2356,7 @@ void MaxSolver::initSftSatisfied() {
     cout << sftSatisfied;*/
 }
 
-Weight MaxSolver::updateUB_from_true_lits(vector<Lit>& trueLits) {
+uint64_t MaxSolver::updateUB_from_true_lits(vector<Lit>& trueLits) {
   haveUBModel = true;
   UBmodel.clear();
   UBmodel.resize(bvars.n_vars(), l_Undef);
@@ -2300,8 +2364,8 @@ Weight MaxSolver::updateUB_from_true_lits(vector<Lit>& trueLits) {
 
   UBmodelSofts.clear();
   UBmodelSofts.resize(theWcnf->nSofts(), l_Undef);
-  Weight w{};
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  uint64_t w{};
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     bool is_sat{false};
     for (auto l : theWcnf->softs()[i]) {
       auto makes_true = sign(l) ? l_False : l_True;
@@ -2318,16 +2382,17 @@ Weight MaxSolver::updateUB_from_true_lits(vector<Lit>& trueLits) {
     }
   }
   sat_wt = w;
+  assert(theWcnf->totalClsWt() >= w);
   return theWcnf->totalClsWt() - w;
 }
 
-Weight MaxSolver::updateUB() {
+uint64_t MaxSolver::updateUB() {
   // return weight of new model...update UB if it is a better model.
-  Weight w = getSatClsWt();
+  uint64_t w = getSatClsWt();
   if (!haveUBModel || w > sat_wt) {
     sat_wt = w;
     if (params.verbosity > 0) {
-      cout << "c New UB found " << wt_fmt(UB()) << "\n";
+      cout << "c New UB found " << UB() << "\n";
       cout << "c Elapsed time " << time_fmt(cpuTime() - globalStartTime)
            << "\n";
     }
@@ -2335,6 +2400,7 @@ Weight MaxSolver::updateUB() {
     setUBModel();
     // checkModel("");
   }
+  assert(theWcnf->totalClsWt() >= w);
   return theWcnf->totalClsWt() - w;
 }
 void MaxSolver::setUBModel() {
@@ -2342,9 +2408,9 @@ void MaxSolver::setUBModel() {
   // be incomplete resulting in l_Undef as the value of some variables
   haveUBModel = true;
   if (bvars.n_vars() > UBmodel.size()) UBmodel.resize(bvars.n_vars(), l_Undef);
-  for (size_t i = 0; i < bvars.n_vars(); i++)
+  for (int i = 0; i < static_cast<int>(bvars.n_vars()); i++)
     UBmodel[i] = satsolver->modelValue(i);
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     UBmodelSofts[i] = tmpModelSofts[i];
     if (UBmodelSofts[i] == l_True) {
       // check if blit is set to true (it shouldn't be)
@@ -2362,12 +2428,12 @@ void MaxSolver::setUBModel() {
   }
 }
 
-Weight MaxSolver::getSatClsWt() {
+uint64_t MaxSolver::getSatClsWt() {
   // return sum of weight of satisfied clauses.
   // Note sat solver's model might be incomplete.
   // and bvars might not be set.
-  Weight w{0.0};
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  uint64_t w{0};
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     bool is_sat = false;
     // calling theWcnf->softs() avoids copying soft clauses.
     for (auto ell : theWcnf->softs()[i])
@@ -2395,20 +2461,20 @@ Weight MaxSolver::getSatClsWt() {
   return w;
 }
 
-Weight MaxSolver::getForcedWt() {
+uint64_t MaxSolver::getForcedWt() {
   // return weight of forced b-vars. Note that
   // this works with both fb and fbeq. In fb the solver could set some
   // b-vars arbitrarily. But it can't force them to be true.
-  Weight forced_wt{};
+  uint64_t forced_wt_local{0};
   for (auto blit : bvars.getCoreLits()) {
     auto val = satsolver->fixedValue(blit);
-    if (val == l_True) forced_wt += bvars.wt(blit);
+    if (val == l_True) forced_wt_local += bvars.wt(blit);
   }
-  return forced_wt;
+  return forced_wt_local;
 }
 
-Weight MaxSolver::getWtOfBvars(const vector<Lit>& blits) {
-  Weight w{0};
+uint64_t MaxSolver::getWtOfBvars(const vector<Lit>& blits) {
+  uint64_t w{0};
   // cout << "true b lits: ";
   for (auto b : blits) {
     if (bvars.isBvar(b)) {
@@ -2453,7 +2519,7 @@ vector<Lit> MaxSolver::greedySoln(bool need_soln) {
   if (need_soln || nc) {
     soln = greedysolver->solve();
     if (params.verbosity > 1) {
-      cout << "c Greedy: soln cost = " << wt_fmt(getWtOfBvars(soln)) << "\n";
+      cout << "c Greedy: soln cost = " << getWtOfBvars(soln) << "\n";
     }
   } else if (params.verbosity > 0) {
     cout << "c no new constraints for greedy skipping call to solver\n";
@@ -2470,7 +2536,7 @@ bool MaxSolver::vec_isCore(const vector<Lit>& core) {
 bool MaxSolver::BLitOrderLt::operator()(const Lit l1, const Lit l2) const {
   // must be strict weak order:
   // if either L1 or L2 is a Tvar order it infront
-  bool retval{0};
+  bool retval{false};
   if (!bvars.isBvar(l1) && !bvars.isBvar(l2))
     retval = (l1 < l2) ^ gt;
   else if (!bvars.isBvar(l1))
@@ -2480,8 +2546,8 @@ bool MaxSolver::BLitOrderLt::operator()(const Lit l1, const Lit l2) const {
   else {
     int oc1 = (*occurCount)[bvars.toIndex(l1)];
     int oc2 = (*occurCount)[bvars.toIndex(l2)];
-    Weight wt1 = bvars.wt(l1);
-    Weight wt2 = bvars.wt(l2);
+    uint64_t wt1 = bvars.wt(l1);
+    uint64_t wt2 = bvars.wt(l2);
     // bool retval {0};
 
     if (wt1 == 0 && oc1 > 0) {  // l1 is super---satisfies cores at zero cost
@@ -2499,12 +2565,12 @@ bool MaxSolver::BLitOrderLt::operator()(const Lit l1, const Lit l2) const {
       retval = !gt;                  // l1 < l2
     else {
       // Neither is super compute merit
-      Weight m1{0.0};
-      Weight m2{0.0};
+      long double m1{0.0};
+      long double m2{0.0};
 
       // note since lits not super wt == 0 ==> oc == 0; no division by 0
-      m1 = (oc1 == 0) ? -wt1 : oc1 / wt1;
-      m2 = (oc2 == 0) ? -wt2 : oc2 / wt2;
+      m1 = (oc1 == 0) ? -static_cast<long double>(wt1) : static_cast<long double>(oc1) / wt1;
+      m2 = (oc2 == 0) ? -static_cast<long double>(wt2) : static_cast<long double>(oc2) / wt2;
 
       if (m1 == m2) {
         if (bvars.clsSize(l1) == bvars.clsSize(l2))

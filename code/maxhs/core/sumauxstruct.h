@@ -21,20 +21,20 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ***********/
 
-#ifndef __SUM_AUXSTRUCT__
-#define __SUM_AUXSTRUCT__
+#ifndef __SUM_AUXSTRUCT_H__
+#define __SUM_AUXSTRUCT_H__
 
 #include <iostream>
-#include "maxhs/utils/io.h"
+#include "../utils/io.h"
 class SumManager;
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
 #endif
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
+#include "../glucose/core/SolverTypes.h"
 #else
-#include "minisat/core/SolverTypes.h"
+#include "../minisat/core/SolverTypes.h"
 #endif
 
 using Minisat::Lit;

@@ -25,27 +25,26 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef SCIP_H
 #define SCIP_H
 
-#include "maxhs/ifaces/optimizer.h"
+#include "../ifaces/optimizer.h"
 
 #include <scip/scip.h>
 #include <scip/scipdefplugins.h>
-#include <map>
 #include <utility>
 #include <vector>
 #include <unordered_map> // For ex2in
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
-#include "glucose/utils/System.h"
+#include "../glucose/core/SolverTypes.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/core/SolverTypes.h" 
-#include "minisat/utils/System.h"
+#include "../minisat/core/SolverTypes.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/core/bvars.h"
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/core/summanager.h"
-#include "maxhs/core/wcnf.h"
+#include "../core/bvars.h"
+#include "../core/maxsolvertypes.h"
+#include "../core/summanager.h"
+#include "../core/wcnf.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -76,14 +75,13 @@ class Scip : public Optimizer {
   Scip(Bvars& b, SumManager* s, vector<lbool>& ubModelSofts,
         vector<lbool>& ubModel, bool integerWts,
         Optimizer_solver_type solver_type = Optimizer_solver_type::with_lp);
-  ~Scip();
+  ~Scip() override;
 
   SCIPConsFlags cons_flags;
 
-  std::pair<Weight, Optimizer_soln_status> solveBudget(
-      vector<Lit>& solution, double UB, double timeLimit,
-      Optimizer_callback_type callback_type =
-          Optimizer_callback_type::stop_less_than_ub) {
+  std::pair<WeightEstimate, Optimizer_soln_status> solveBudget(
+      vector<Lit>& solution, uint64_t UB, double timeLimit,
+      Optimizer_callback_type callback_type) override {
     // Find best solution within time and call back limits.  return
     // <wt, Optimizer_soln_status> a pair, where wt is the objective cost
     // of the best solution found (if one was found) and
@@ -102,10 +100,9 @@ class Scip : public Optimizer {
     return val;
   }
 
-  std::pair<Weight, Optimizer_soln_status> solve(
-      vector<Lit>& solution, double UB,
-      Optimizer_callback_type callback_type =
-          Optimizer_callback_type::stop_less_than_ub) {
+  std::pair<WeightEstimate, Optimizer_soln_status> solve(
+      vector<Lit>& solution, uint64_t UB,
+      Optimizer_callback_type callback_type) override {
     double timeLimit{-1.0};
     auto ret = solveBudget(solution, UB, timeLimit, callback_type);
     return ret;
@@ -113,16 +110,16 @@ class Scip : public Optimizer {
 
   // try to populate scip solutions using a time limit...don't return
   // them return the number of solutions.
-  int populate(double timeLimit, double gap);
-  int populate(double gap) { return populate(-1, gap); }
-  void getPopulatedSolution(int, vector<Lit>&);
+  int populate(double timeLimit, double gap) override;
+  int populate(double gap) override { return populate(-1, gap); }
+  void getPopulatedSolution(int, vector<Lit>&) override;
 
   // solve the lp relaxation...return objective value of LP relaxation
   // vector of solution weights and reduced costs indexed by soft clause index
   // e.g., solution[i] = weight of blit of i-th soft clause.
-  Weight solve_lp_relaxation(vector<double>& solution,
+  WeightEstimate solve_lp_relaxation(vector<double>& solution,
                              vector<double>& reduced_costs,
-                             vector<Var>& scip_vars) {
+                             vector<Var>& scip_vars) override {
     auto startTime = cpuTime();
     auto val = solve_lp_relaxation_(solution, reduced_costs, scip_vars);
     totalLPTime += cpuTime() - startTime;
@@ -130,31 +127,31 @@ class Scip : public Optimizer {
     return val;
   }
 
-  bool is_valid() { return solver_valid; }
-  bool filter_by_units(vector<Lit>& theCon);
-  void add_clausal_constraint(vector<Lit>& con);
-  void add_processed_clause(const vector<Lit>& theCon);
+  bool is_valid() override { return solver_valid; }
+  bool filter_by_units(vector<Lit>& theCon) override;
+  void add_clausal_constraint(vector<Lit>& con) override;
+  void add_processed_clause(const vector<Lit>& theCon) override;
 
-  bool add_mutex_constraint(const SC_mx& mx);
-  bool add_sum_constraint(vector<Lit>&, int64_t);
-  bool var_in_optimizer(Var v) { return ex2in(v) != var_Undef; }
-  bool lit_in_optimizer(Lit l) { return var_in_optimizer(var(l)); }
+  bool add_mutex_constraint(const SC_mx& mx) override;
+  bool add_sum_constraint(vector<Lit>&, int64_t) override;
+  bool var_in_optimizer(Var v) override { return ex2in(v) != var_Undef; }
+  bool lit_in_optimizer(Lit l) override { return var_in_optimizer(var(l)); }
 
   // stats
-  int nCnstr() { return numConstraints; }
-  uint64_t totalCnstrSize() { return totalConstraintSize; }
-  int nNonCores() { return numNonCoreConstraints; }
-  uint64_t totalNonCore() { return totalNonCoreSize; }
+  int nCnstr() override { return numConstraints; }
+  uint64_t totalCnstrSize() override { return totalConstraintSize; }
+  int nNonCores() override { return numNonCoreConstraints; }
+  uint64_t totalNonCore() override { return totalNonCoreSize; }
 
-  double solveTime() { return totalTime - prevTotalTime; }
-  double total_time() { return totalTime; }
+  double solveTime() override { return totalTime - prevTotalTime; }
+  double total_time() override { return totalTime; }
 
-  double total_lp_time() { return totalLPTime; }
-  int nSolves() { return numSolves; }
-  int nLPSolves() { return numLPSolves; }
+  double total_lp_time() override { return totalLPTime; }
+  int nSolves() override { return numSolves; }
+  int nLPSolves() override { return numLPSolves; }
 
   // public for call back access --- friend should work?
-  void processError(int status, bool terminal, const char* msg);
+  void processError(int status, bool terminal, const char* msg) override;
 
  protected:
   Bvars& bvars;
@@ -166,9 +163,9 @@ class Scip : public Optimizer {
   // the environment in scip is incupsulated in the scip object
   bool init_env();
 
-  SCIP* mip = NULL;
+  SCIP* mip = nullptr;
   // use this lp to do lp-relaxation and trial hardening
-  SCIP* linp = NULL;
+  SCIP* linp = nullptr;
   bool solver_valid{true};
   bool intWts;
   double LB{};
@@ -201,19 +198,17 @@ class Scip : public Optimizer {
 
   // main processing code
   void addNewVar(Var ex);
-  std::pair<Weight, Optimizer_soln_status> getSolution(vector<Lit>& solution,
+  std::pair<WeightEstimate, Optimizer_soln_status> getSolution(vector<Lit>& solution,
                                                    bool optimal);
 
-  std::pair<Weight, Optimizer_soln_status> solve_(
+  std::pair<WeightEstimate, Optimizer_soln_status> solve_(
       vector<Lit>& solution, double UB, double timeLimit,
       Optimizer_callback_type callback_type);
 
-  Weight solve_lp_relaxation_(vector<double>& solution,
+  WeightEstimate solve_lp_relaxation_(vector<double>& solution,
                               vector<double>& reduced_costs,
                               vector<Var>& scip_vars);
 
-  // internal scip routines
-  void writeScipModel();
   // void useBestModelStart(CPXLPptr);
   void useBestModelStart(SCIP* lp);
 
@@ -258,7 +253,7 @@ class Scip : public Optimizer {
   vector<int> ex2in_map;
 
 
-  void ensure_mapping(const Var ex);
+  void ensure_mapping(Var ex);
   void ensure_mapping(const Lit lt) { ensure_mapping(var(lt)); }
 
   Var in2ex(int v) const {
@@ -275,7 +270,7 @@ class Scip : public Optimizer {
   // so is not provided.
   void in2ex(const vector<int>& from, vector<Var>& to) const {
     to.clear();
-    for (size_t i = 0; i < from.size(); i++) to.push_back(in2ex(from[i]));
+    for (int i : from) to.push_back(in2ex(i));
   }
 
   int ex2in(Var v) const {

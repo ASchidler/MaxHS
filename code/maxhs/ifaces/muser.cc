@@ -22,17 +22,17 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ***********/
 
-#include "maxhs/ifaces/muser.h"
+#include "../ifaces/muser.h"
 #include <algorithm>
 #include <vector>
 
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 #ifdef GLUCOSE
-#include "glucose/utils/Options.h"
+#include "../glucose/utils/Options.h"
 #else
-#include "minisat/utils/Options.h"
+#include "../minisat/utils/Options.h"
 #endif
 
 using namespace MaxHS_Iface;
@@ -86,7 +86,7 @@ bool Muser::musBudget(vector<Lit>& conflict, double timeLimit) {
     if (try_2nd_trial && !val && solvetime < timeLimit * .60) {
       timeLimit -= solvetime;
       auto moreProps = satsolver->props_per_time_period(timeLimit);
-      if (moreProps > propagationBudget * 0.5) {
+      if (static_cast<long double>(moreProps) > static_cast<long double>(propagationBudget) * 0.5) {
         stime = cpuTime();
         val   = mus_(conflict, moreProps);
         totalTime += cpuTime() - stime;
@@ -125,7 +125,8 @@ bool Muser::mus_(vector<Lit>& conflict, int64_t propBudget) {
   // reduce conflict to a MUS, return true if we succeeded.
   // don't use more than propBudget props to do so.
   bool isMus{true};
-  if (preProcessConflict(conflict)) return isMus;
+  if (preProcessConflict(conflict))
+    return isMus;
   if (conflict.empty()) {
     cout << "c ERROR: MUSER found empty conflict\n";
     return !isMus;
@@ -137,14 +138,15 @@ bool Muser::mus_(vector<Lit>& conflict, int64_t propBudget) {
   vector<Lit> assumptions{};
   vector<Lit> conf{};
   auto        notInCon = [this](Lit l) { return !satsolver->in_conflict(l); };
-  while (conflict.size() > 0) {
+  while (!conflict.empty()) {
     if (params.mverbosity > 2)
       cout << "mus_ loop conflict = " << conflict << " assumptions "
            << assumptions << "\n";
 
     if (haveBudget && (satsolver->getNPropagations() - initialProps >=
                        propBudget)) {  // timed out
-      if (params.mverbosity > 1) cout << "mus_ loop timed out\n";
+      if (params.mverbosity > 1)
+        cout << "mus_ loop timed out\n";
       for (auto l : conflict)
         // act like all remaining conflict lits are critical and end loop
         assumptions.push_back(~l);
@@ -155,9 +157,9 @@ bool Muser::mus_(vector<Lit>& conflict, int64_t propBudget) {
       Lit test = conflict.back();
       conflict.pop_back();
       // lits in assumptions are already known to be critical
-      int ncrits = assumptions.size();
-      for (size_t i = 0; i < conflict.size(); i++)
-        assumptions.push_back(~conflict[i]);
+      auto ncrits = assumptions.size();
+      for (auto i : conflict)
+        assumptions.push_back(~i);
       if (params.mverbosity > 2)
         cout << "mus_ loop assumptions = " << assumptions
              << " ncrits = " << ncrits << '\n';
@@ -187,10 +189,10 @@ bool Muser::mus_(vector<Lit>& conflict, int64_t propBudget) {
       }
     }
   }
-  assert(conflict.size() == 0);
+  assert(conflict.empty());
   // convert assumptions back into a conflict.
-  for (size_t i = 0; i < assumptions.size(); i++)
-    conflict.push_back(~assumptions[i]);
+  for (auto assumption : assumptions)
+    conflict.push_back(~assumption);
 
   if (params.mverbosity > 1)
     cout << "mus_ returns conflict: " << conflict << " isMus = " << isMus
@@ -204,11 +206,11 @@ void Muser::addMoreCrits(vector<Lit>& assumptions, vector<Lit>& conflict,
   if (conflict.size() <= 1) return;
   int critsFnd{0};
   // Insert removable most one constraint over conflicts to more criticals
-  int          aInitSize = assumptions.size();
-  vector<Lit>  clits     = addAmoUnk(conflict);
+  auto          aInitSize = assumptions.size();
+  Lit  amoLit     = addAmoUnk(conflict);
   lbool        critVal;
   vector<char> isCrit(conflict.size(), false);
-  assumptions.push_back(~clits[0]);  // activate at-most-one
+  assumptions.push_back(~amoLit);  // activate at-most-one
 
   vector<Lit> conf;
   int64_t     initialProps{satsolver->getNPropagations()};
@@ -225,7 +227,8 @@ void Muser::addMoreCrits(vector<Lit>& assumptions, vector<Lit>& conflict,
     }
     if (haveBudget) {
       propBudget -= satsolver->getNPropagations() - initialProps;
-      if (propBudget <= 0) break;
+      if (propBudget <= 0)
+        break;
     }
   }
   satSolves++;
@@ -241,7 +244,7 @@ void Muser::addMoreCrits(vector<Lit>& assumptions, vector<Lit>& conflict,
       conflict[j++] = conflict[i];
   }
   conflict.resize(j);
-  if (critVal == l_False && conflict.size() > 0)
+  if (critVal == l_False && !conflict.empty())
     // If we detected unsat even when any one of the remaining conflict lits
     // was allowed to be relaxed, then we can remove any one of these lits.
     conflict.pop_back();
@@ -249,7 +252,7 @@ void Muser::addMoreCrits(vector<Lit>& assumptions, vector<Lit>& conflict,
   if (params.mverbosity > 1) cout << "addMoreCrits added " << critsFnd << "\n";
 }
 
-vector<Lit> Muser::addAmoUnk(vector<Lit>& unknowns) {
+Lit Muser::addAmoUnk(vector<Lit>& unknowns) {
   // Add an at-most-one constraint to the solver.
   //  at most one unknown lit can be TRUE.
   // In:  unknowns.size() > 1
@@ -257,32 +260,73 @@ vector<Lit> Muser::addAmoUnk(vector<Lit>& unknowns) {
   //     clits[1]...are the other auxiliary variables
   //     added to encode the constraint.
 
+  // Var cv = bvars.newCtrlVar();
+  // auto cl = mkLit(cv, false);
+  // vector<Lit> cls(3);
+  //
+  // for (size_t i=0; i < unknowns.size(); i++) {
+  //   for (size_t j=i+1; j < unknowns.size(); j++) {
+  //       cls.clear();
+  //       cls.push_back(cl);
+  //       cls.push_back(~unknowns[i]);
+  //       cls.push_back(~unknowns[j]);
+  //       satsolver->addClause(cls);
+  //   }
+  // }
+  //
+  // cls.clear();
+  // cls.push_back(cl);
+  // return cl;
+
+  vector<Lit> cls(3);
   vector<Lit> clits;
-  for (size_t i = 0; i < unknowns.size(); i++) {
+  clits.reserve(unknowns.size());
+  for (size_t i = 0; i < unknowns.size()+1; i++) {
     Var c = bvars.newCtrlVar();
     clits.push_back(mkLit(c, false));
   }
 
-  vector<Lit> cls(3);
-  for (size_t i = 0; i < unknowns.size() - 1; i++) {
-    cls[0] = ~unknowns[i];  // unk_i --> clit_i+1
-    cls[1] = clits[i + 1];  //~clit_i+1 >> ~unk_i
-    cls[2] = clits[0];
+  for (size_t i = 0; i < unknowns.size(); i++) {
+    cls.clear();
+    cls.push_back(~unknowns[i]);
+    cls.push_back(clits[i]);
+    satsolver->addClause(cls);
+  }
+  for (size_t i = 0; i < unknowns.size()-1; i++) {
+    cls.clear();
+    cls.push_back(~clits[i]);
+    cls.push_back(clits[i+1]);
+    satsolver->addClause(cls);
+  }
+  for (size_t i = 1; i < unknowns.size(); i++) {
+    cls.clear();
+    cls.push_back(~clits[i-1]);
+    cls.push_back(~unknowns[i]);
+    cls.push_back(clits.back());
     satsolver->addClause(cls);
   }
 
-  for (size_t i = 1; i < clits.size() - 1; i++) {
-    cls[0] = ~clits[i];     // clit_i --> clit_i+1
-    cls[1] = clits[i + 1];  //~clit_i+1 --> ~clit_i
-    cls[2] = clits[0];
-    satsolver->addClause(cls);
-  }
-
-  for (size_t i = 1; i < clits.size(); i++) {
-    cls[0] = ~clits[i];     // clit_i --> ~unk_i
-    cls[1] = ~unknowns[i];  // unk_i --> ~clit_i
-    cls[2] = clits[0];
-    satsolver->addClause(cls);
-  }
-  return clits;
+  return clits.back();
+  //
+  // for (size_t i = 0; i < unknowns.size() - 1; i++) {
+  //   cls[0] = ~unknowns[i];  // unk_i --> clit_i+1
+  //   cls[1] = clits[i + 1];  //~clit_i+1 >> ~unk_i
+  //   cls[2] = clits[0];
+  //   satsolver->addClause(cls);
+  // }
+  //
+  // for (size_t i = 1; i < clits.size() - 1; i++) {
+  //   cls[0] = ~clits[i];     // clit_i --> clit_i+1
+  //   cls[1] = clits[i + 1];  //~clit_i+1 --> ~clit_i
+  //   cls[2] = clits[0];
+  //   satsolver->addClause(cls);
+  // }
+  //
+  // for (size_t i = 1; i < clits.size(); i++) {
+  //   cls[0] = ~clits[i];     // clit_i --> ~unk_i
+  //   cls[1] = ~unknowns[i];  // unk_i --> ~clit_i
+  //   cls[2] = clits[0];
+  //   satsolver->addClause(cls);
+  // }
+  // return clits[0];
 }

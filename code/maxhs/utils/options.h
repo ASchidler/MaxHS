@@ -31,10 +31,11 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/typenames.h"
+#include "../utils/io.h"
+#include "../utils/typenames.h"
 
 namespace MaxHS {
 
@@ -86,13 +87,24 @@ constexpr bool options_DEBUG{false};
 
 class Options {
  public:
+  virtual ~Options() = default;
+
   // set string for usage help
   static void set_usage_help(const std::string& str) { Options::usage = str; }
   static bool parse_options(int& argc, char** argv);
   static void print_option_settings(std::ostream& out,
                                     const std::string_view& prefix = "c ");
+  virtual void print_setting(std::ostream& out) = 0;
+  virtual bool parse(std::string_view cl_str) = 0;
+
   static constexpr int No_Limit{-1};
   static constexpr int Unsigned_No_Limit{0};
+
+  virtual void help(bool verbose) {
+    std::cout << std::left << std::setw(20) << "-" + name << "=<" << type_name
+              << ">\n";
+    if (verbose) std::cout << Options::format_description(description) << '\n';
+  }
 
  private:
   static std::string usage;
@@ -105,14 +117,7 @@ class Options {
 
  protected:
   // specific Option<T> (notice Option singular not Options pural)
-  virtual void print_setting(std::ostream& out) = 0;
   static const std::string format_description(const std::string& desc);
-  virtual bool parse(std::string_view cl_str) = 0;
-  virtual void help(bool verbose = false) {
-    std::cout << std::left << std::setw(20) << "-" + name << "=<" << type_name
-              << ">\n";
-    if (verbose) std::cout << Options::format_description(description) << '\n';
-  }
 
   const std::string name;
   const std::string description;
@@ -131,9 +136,9 @@ class Options {
     return true;
   }
 
-  Options(const std::string& c, const std::string& n, const std::string& d,
-          const std::string& t)
-      : name(n), description(d), category(c), type_name(t) {
+  Options(std::string  c, std::string  n, std::string  d,
+          std::string  t)
+      : name(std::move(n)), description(std::move(d)), category(std::move(c)), type_name(std::move(t)) {
     DEBUG_PR<options_DEBUG>("adding option ", name, " to get_options()\n");
     get_options().push_back(this);
     DEBUG_PR<options_DEBUG>("# options ", get_options().size(), '\n');
@@ -143,7 +148,6 @@ class Options {
     return (cmp < 0 || (cmp == 0 && name < opt.name));
   }
   friend bool opt_lt(const Options*, const Options*);
-  static void print_usage_and_exit(bool verbose);
 };  // namespace MaxHS
 
 inline bool opt_lt(const Options* x, const Options* y) { return *x < *y; }
@@ -167,13 +171,38 @@ template <typename T> class Option : public Options {
         lb(lower),
         ub(upper) {}
 
-  operator T(void) const { return value; }
+  operator T() const { return value; }
   Option& operator=(T x) {
     value = x;
     return *this;
   }
 
-  bool parse(std::string_view cl_arg) {
+  void help(bool verbose) override {
+    auto prec = cout.precision();
+    auto flags = cout.flags();
+    
+    std::cout << "  " << std::left << std::setw(25) << "-" + name << " = "
+              << std::left << std::setw(8) << std::setprecision(1) << std::fixed << value;
+    cout.precision(prec);
+    cout.setf(flags);
+    
+    std::cout << "[";
+    if (lb == std::numeric_limits<T>::min() && lb != 0)
+      std::cout << "min";
+    else
+      std::cout << lb;
+    std::cout << "--";
+    if (ub == std::numeric_limits<T>::max())
+      cout << "max";
+    else
+      std::cout << ub;
+    std::cout << "] " << '<' << type_name << ">\n";
+    if (verbose) std::cout << Options::format_description(description) << '\n';
+  }
+  void print_setting(std::ostream& out) override {
+    out << "-" << name << " = " << value;
+  }
+  bool parse(std::string_view cl_arg) override {
     if (!parse_name_value(cl_arg)) return false;
     T parsed_value;
     /*
@@ -222,32 +251,6 @@ template <typename T> class Option : public Options {
     value = parsed_value;
     return true;
   }
-
-  void help(bool verbose = false) {
-    auto prec = cout.precision();
-    auto flags = cout.flags();
-    
-    std::cout << "  " << std::left << std::setw(25) << "-" + name << " = "
-              << std::left << std::setw(8) << std::setprecision(1) << std::fixed << value;
-    cout.precision(prec);
-    cout.setf(flags);
-    
-    std::cout << "[";
-    if (lb == std::numeric_limits<T>::min() && lb != 0)
-      std::cout << "min";
-    else
-      std::cout << lb;
-    std::cout << "--";
-    if (ub == std::numeric_limits<T>::max())
-      cout << "max";
-    else
-      std::cout << ub;
-    std::cout << "] " << '<' << type_name << ">\n";
-    if (verbose) std::cout << Options::format_description(description) << '\n';
-  }
-  void print_setting(std::ostream& out) {
-    out << "-" << name << " = " << value;
-  }
 };
 
 //==================================================================================================
@@ -259,10 +262,10 @@ template <> class Option<std::string> : public Options {
 
  public:
   Option(const std::string& cat, const std::string& nm, const std::string& desc,
-         const std::string& val)
-      : Options(cat, nm, desc, TypeName<std::string>::get()), value(val) {}
+         std::string  val)
+      : Options(cat, nm, desc, TypeName<std::string>::get()), value(std::move(val)) {}
 
-  operator const std::string &(void) const { return value; }
+  operator const std::string &() const { return value; }
   Option& operator=(const std::string& x) {
     value = x;
     return *this;
@@ -271,20 +274,20 @@ template <> class Option<std::string> : public Options {
     value = x;
     return *this;
   }
-  bool parse(std::string_view cl_arg) {
+  bool parse(std::string_view cl_arg) override {
     if (!parse_name_value(cl_arg)) return false;
     value = cl_arg.substr(name.size() + 2, cl_arg.size() - name.size() - 2);
     DEBUG_PR<options_DEBUG>("parsed string option ", name, " got ", name, "=",
                             value, '\n');
     return true;
   }
-  void help(bool verbose = false) {
+  void help(bool verbose) override {
     std::cout << "  " << std::left << std::setw(25) << "-" + name << " = "
               << std::left << std::setw(8) << value;
     std::cout << " <" << type_name << ">\n";
     if (verbose) std::cout << Options::format_description(description) << '\n';
   }
-  void print_setting(std::ostream& out) {
+  void print_setting(std::ostream& out) override {
     out << "-" << name << " = " << value;
   }
 };
@@ -300,13 +303,13 @@ template <> class Option<bool> : public Options {
          bool val)
       : Options(cat, nm, desc, TypeName<bool>::get()), value(val) {}
 
-  operator bool(void) const { return value; }
+  operator bool() const { return value; }
   Option& operator=(bool b) {
     value = b;
     return *this;
   }
 
-  bool parse(std::string_view cl_arg) {
+  bool parse(std::string_view cl_arg) override {
     if (cl_arg.size() < name.size() + 1) return false;
     if (cl_arg[0] != '-') return false;
     bool negated = false;
@@ -322,7 +325,7 @@ template <> class Option<bool> : public Options {
     return true;
   }
 
-  void help(bool verbose = false) {
+  void help(bool verbose) override {
     std::cout << "  " << std::left << std::setw(25) << "-" + name << " = "
               << std::left << std::setw(8) << (value ? "on" : "off") << "[-"
               << name << ", -no-" << name;
@@ -331,7 +334,7 @@ template <> class Option<bool> : public Options {
     if (verbose) std::cout << Options::format_description(description) << '\n';
   }
 
-  virtual void print_setting(std::ostream& out) {
+  void print_setting(std::ostream& out) override {
     out << "-" << name << " = " << (value ? "true" : "false");
   }
 };
@@ -344,13 +347,13 @@ template <> class Option<char> : public Options {
          char val)
       : Options(cat, nm, desc, TypeName<char>::get()), value(val) {}
 
-  operator char(void) const { return value; }
+  operator char() const { return value; }
   Option& operator=(char b) {
     value = b;
     return *this;
   }
 
-  bool parse(std::string_view cl_arg) {
+  bool parse(std::string_view cl_arg) override {
     if (!parse_name_value(cl_arg)) return false;
     if (cl_arg.size() != name.size() + 3) {
       std::cout
@@ -364,13 +367,13 @@ template <> class Option<char> : public Options {
     return true;
   }
 
-  void help(bool verbose = false) {
+  void help(bool verbose) override {
     std::cout << "  " << std::left << std::setw(25) << "-" + name << " = "
               << std::left << std::setw(8) << value;
     std::cout << " <" << type_name << ">\n";
     if (verbose) std::cout << Options::format_description(description) << '\n';
   }
-  void print_setting(std::ostream& out) {
+  void print_setting(std::ostream& out) override {
     out << "-" << name << " = " << value;
   }
 };

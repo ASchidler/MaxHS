@@ -21,8 +21,8 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 #ifndef Minisat_Heap_h
 #define Minisat_Heap_h
 
-#include "minisat/mtl/Vec.h"
-#include "minisat/mtl/IntMap.h"
+#include "../mtl/Vec.h"
+#include "../mtl/IntMap.h"
 #include <iostream>
 using std::cout;
 

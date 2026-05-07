@@ -48,12 +48,10 @@ have been used;
 #ifndef SortNet_h
 #define SortNet_h
 
-#include <iostream>
 #include <vector>
 
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/core/sumauxstruct.h"
-#include "maxhs/utils/io.h"
+#include "../core/sumauxstruct.h"
+#include "../utils/io.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -75,7 +73,7 @@ class SortNet {
 
   // 1. Build the a sort net over inputLits.
   static SRef makeSortNet(SumManager& tm, const vector<Lit>& inputLits,
-                          Weight w);
+                          uint64_t w);
 
   // 2. Build sort net by joining two previous sortnet referred to rightSRef
   // and leftSRef
@@ -87,40 +85,40 @@ class SortNet {
   }
 
   static size_t getNbSortNets() { return all_sortNets.size(); }
-  const vector<Lit>& getOutputs() const { return output_lits; }
-  vector<Lit> getInputs() const { return input_lits; }
-  size_t getSize() const { return input_lits.size(); };
-  int getOutTrue() const { return nOutTrue; }
-  int getOutFalse() const { return nOutFalse; }
+  [[nodiscard]] const vector<Lit>& getOutputs() const { return output_lits; }
+  [[nodiscard]] vector<Lit> getInputs() const { return input_lits; }
+  [[nodiscard]] size_t getSize() const { return input_lits.size(); };
+  [[nodiscard]] int getOutTrue() const { return nOutTrue; }
+  [[nodiscard]] int getOutFalse() const { return nOutFalse; }
   void setNOutTrue(int t) { nOutTrue = t; }
   void setNOutFalse(int t) { nOutFalse = t; }
-  Weight getWeight() const { return weight; }
-  bool isTopLevel() const { return toplevel; }
-  bool isExhausted() const { return exhausted; }
+  [[nodiscard]] uint64_t getWeight() const { return weight; }
+  [[nodiscard]] bool isTopLevel() const { return toplevel; }
+  [[nodiscard]] bool isExhausted() const { return exhausted; }
   void setTopLevel() { toplevel = true; }
   void unsetTopLevel() { toplevel = false; }
   void setExhausted() { exhausted = true; }
   void unsetExhausted() { exhausted = false; }
-  SRef getRight() const { return rightS; }
-  SRef getLeft() const { return leftS; }
+  [[nodiscard]] SRef getRight() const { return rightS; }
+  [[nodiscard]] SRef getLeft() const { return leftS; }
 
-  SortNet(SumManager& sm, const vector<Lit>& inputLits, Weight w);
+  SortNet(SumManager& sm, const vector<Lit>& inputLits, uint64_t w);
   SortNet(SumManager& sm, SRef rS, SRef lS);
-  friend std::ostream& operator<<(std::ostream& os, const SortNet& tot);
+  friend std::ostream& operator<<(std::ostream& os, const SortNet& snet);
 
  private:
   vector<Lit> output_lits;
   vector<Lit> input_lits;
   int nOutTrue{0}, nOutFalse{0};
-  Weight weight;
+  uint64_t weight;
   SRef leftS{}, rightS{};
   bool toplevel{false}, exhausted{false};
 
   static vector<SortNet> all_sortNets;
   vector<Lit> odd_even_sort(SumManager& tm, const vector<Lit>& inputLits);
   vector<Lit> odd_even_merge(SumManager& tm, SRef lS, SRef rS);
-  void oe_merge(SumManager& tm, vector<Lit>& in, int begin, int end);
-  void cmp2(SumManager& tm, vector<Lit>& in, int begin);
+  void oe_merge(SumManager& tm, vector<Lit>& in, size_t begin, size_t end);
+  void cmp2(SumManager& tm, vector<Lit>& in, size_t begin);
   void oe_separate(vector<Lit>& v);
   void oe_join(vector<Lit>& v);
 
@@ -143,11 +141,11 @@ class WtSortNet {
   friend class SumManager;
 
  public:
-  WtSortNet(SumManager& sm, const vector<Lit>& inputLits, vector<Weight> w);
+  WtSortNet(SumManager& sm, const vector<Lit>& inputLits, vector<uint64_t> w);
   vector<Lit> getOutputs() { return inets.back().snet.getOutputs(); }
   uint64_t getPowOfTwo() { return inets.back().pow_of_two; }
   uint64_t getUnitWt() { return inets.back().unitWt; }
-  size_t lubMultiple(Weight ub) {
+  size_t lubMultiple(uint64_t ub) {
     uint64_t iub = ub;
     return (iub / getUnitWt()) + 1;
   }

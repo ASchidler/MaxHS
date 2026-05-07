@@ -48,8 +48,8 @@ template <typename T> class Packed_vecs {
   Packed_vecs(std::initializer_list<vector<T>> ilist);
   Packed_vecs() = default;
 
-  size_t size() const;  //# of internal vecs (including zero sized vecs)
-  bool empty() const { return !size(); }
+  [[nodiscard]] size_t size() const;  //# of internal vecs (including zero sized vecs)
+  [[nodiscard]] bool empty() const { return !size(); }
 
   const ivec operator[](size_t);  // accessor for i'th internal vec
   const const_ivec operator[](size_t) const;
@@ -72,7 +72,7 @@ template <typename T> class Packed_vecs {
   }
 
   vector<T> getVec(size_t i) const;
-  size_t ithSize(size_t i) const;  // Return size of i-th internal vector
+  [[nodiscard]] size_t ithSize(size_t i) const;  // Return size of i-th internal vector
 
   void compress();       // remove spaces; Retain zero length vectors
   void rm_empty_vecs();  // remove zero length vectors...don't do this
@@ -85,9 +85,9 @@ template <typename T> class Packed_vecs {
     sizes.clear();
   }
 
-  size_t capacity() const { return allVecs.capacity(); }
+  [[nodiscard]] size_t capacity() const { return allVecs.capacity(); }
   void reserve(size_t n) { allVecs.reserve(n); }
-  size_t total_size() const { return allVecs.size(); }
+  [[nodiscard]] size_t total_size() const { return allVecs.size(); }
 
   class ivec {
     /* accessor class to an internal vec. Can be subscripted [] or
@@ -97,8 +97,8 @@ template <typename T> class Packed_vecs {
        subsequence of a std::vector) */
    public:
     ivec(Packed_vecs<T>* pv, size_t index) : i(index), p(pv) {}
-    size_t size() const { return p->sizes[i]; }
-    bool empty() const { return !size(); }
+    [[nodiscard]] size_t size() const { return p->sizes[i]; }
+    [[nodiscard]] bool empty() const { return !size(); }
 
     typename vector<T>::iterator begin() const {
       return p->allVecs.begin() + p->offsets[i];
@@ -130,8 +130,8 @@ template <typename T> class Packed_vecs {
    public:
     const_ivec(const Packed_vecs<T>* pv, size_t index) : i(index), p(pv) {}
     const_ivec(ivec iv) : p(iv.p), i(iv.i) {}
-    size_t size() const { return p->sizes[i]; }
-    bool empty() const { return !size(); }
+    [[nodiscard]] size_t size() const { return p->sizes[i]; }
+    [[nodiscard]] bool empty() const { return !size(); }
     typename vector<T>::const_iterator begin() const {
       return p->allVecs.cbegin() + p->offsets[i];
     }
@@ -141,7 +141,7 @@ template <typename T> class Packed_vecs {
     const T& operator[](size_t j) const {
       return p->allVecs[p->offsets[i] + j];
     }
-    const vector<T> getVec() const { return p->getVec(i); }
+    vector<T> getVec() const { return p->getVec(i); }
 
    private:
     size_t i;
@@ -158,7 +158,7 @@ template <typename T> class Packed_vecs {
       _pos++;
       return *this;
     }
-    const ivec operator*() { return ivec(_pv, _pos); }
+    ivec operator*() { return ivec(_pv, _pos); }
 
    private:
     size_t _pos;

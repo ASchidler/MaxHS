@@ -26,12 +26,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <assert.h>
 
-#include "minisat/mtl/Alg.h"
-#include "minisat/mtl/Alloc.h"
-#include "minisat/mtl/IntMap.h"
-#include "minisat/mtl/IntTypes.h"
-#include "minisat/mtl/Map.h"
-#include "minisat/mtl/Vec.h"
+#include "../mtl/Alg.h"
+#include "../mtl/Alloc.h"
+#include "../mtl/IntMap.h"
+#include "../mtl/IntTypes.h"
+#include "../mtl/Map.h"
+#include "../mtl/Vec.h"
 
 namespace Minisat {
 

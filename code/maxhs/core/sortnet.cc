@@ -23,20 +23,18 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <algorithm>
 #include <bitset>
-#include <initializer_list>
 #include <iostream>
 #include <memory>
 
-#include "maxhs/core/sortnet.h"
-#include "maxhs/core/summanager.h"
-#include "maxhs/utils/io.h"
+#include "../core/sortnet.h"
+#include "../core/summanager.h"
 
 using std::vector;
 
 vector<SortNet> SortNet::all_sortNets{};
 
 SRef SortNet::makeSortNet(SumManager& sm, const vector<Lit>& inputLits,
-                          Weight wt) {
+                          uint64_t wt) {
   assert(!inputLits.empty());
   SortNet t0{sm, inputLits, wt};
   SortNet::all_sortNets.push_back(t0);
@@ -48,7 +46,7 @@ SRef SortNet::makeSortNet(SumManager& sm, SRef rS, SRef lS) {
   return SRef{SortNet::all_sortNets.size() - 1};
 }
 
-SortNet::SortNet(SumManager& sm, const vector<Lit>& inputLits, Weight wt)
+SortNet::SortNet(SumManager& sm, const vector<Lit>& inputLits, uint64_t wt)
     : input_lits{inputLits}, weight{wt} {
   assert(!input_lits.empty() != 0);
   output_lits = odd_even_sort(sm, input_lits);
@@ -73,7 +71,7 @@ SortNet::SortNet(SumManager& sm, SRef lS, SRef rS)
 // Top level interface.
 vector<Lit> SortNet::odd_even_sort(SumManager& sm, const vector<Lit>& in) {
   vector<Lit> out{in};
-  int orig_sz = out.size();
+  auto orig_sz = out.size();
   if (orig_sz <= 1) return out;
   if (orig_sz == 2) {
     cmp2(sm, out, 0);
@@ -108,7 +106,7 @@ vector<Lit> SortNet::odd_even_merge(SumManager& sm, SRef lS, SRef rS) {
   sm.setValuedOuts(lS);
   sm.setValuedOuts(rS);
 
-  int orig_sz = one.size() + two.size();
+  auto orig_sz = one.size() + two.size();
   if (orig_sz == 2) {
     vector<Lit> out{one.front(), two.front()};
     cmp2(sm, out, 0);
@@ -117,8 +115,8 @@ vector<Lit> SortNet::odd_even_merge(SumManager& sm, SRef lS, SRef rS) {
   // Pad both to make equal size and power of two then call lower level
   // merge
 
-  int max_sz = one.size() > two.size() ? one.size() : two.size();
-  int sz;
+  auto max_sz = one.size() > two.size() ? one.size() : two.size();
+  size_t sz;
   for (sz = 1; sz < max_sz; sz *= 2)
     ;
   vector<Lit> out{one};
@@ -131,7 +129,7 @@ vector<Lit> SortNet::odd_even_merge(SumManager& sm, SRef lS, SRef rS) {
   return out;
 }
 
-void SortNet::oe_merge(SumManager& sm, vector<Lit>& in, int begin, int end) {
+void SortNet::oe_merge(SumManager& sm, vector<Lit>& in, size_t begin, size_t end) {
   assert(end - begin > 1);  // a range of at least two
   if (end - begin == 2)
     cmp2(sm, in, begin);
@@ -148,7 +146,7 @@ void SortNet::oe_merge(SumManager& sm, vector<Lit>& in, int begin, int end) {
   }
 }
 
-void SortNet::cmp2(SumManager& sm, vector<Lit>& in, int begin) {
+void SortNet::cmp2(SumManager& sm, vector<Lit>& in, size_t begin) {
   // put lowest value lit at highest output (ones come first then
   // zeros) when one or more inputs are constants (false lits or
   // forced lits) no clauses need to be generated
@@ -169,7 +167,6 @@ void SortNet::cmp2(SumManager& sm, vector<Lit>& in, int begin) {
   in[begin + 1] = sm.getNewOutputLit();
   sm.addClausesToSolvers(
       {{~a, in[begin]}, {~b, in[begin]}, {~a, ~b, in[begin + 1]}});
-  return;
 }
 
 void SortNet::oe_separate(vector<Lit>& v) {
@@ -255,7 +252,7 @@ vector<Lit> SortNet::direct_merge(SumManager& sm, const vector<Lit>& f,
 }
 
 WtSortNet::WtSortNet(SumManager& sm, const vector<Lit>& inputs,
-                     vector<Weight> wts) {
+                     vector<uint64_t> wts) {
   // assert(input.Lits.size() > 1);
   // assert(input.Lits.size() == wts.size());
 
@@ -275,7 +272,6 @@ WtSortNet::WtSortNet(SumManager& sm, const vector<Lit>& inputs,
     Lit tare{lit_Undef};
     uint64_t pof2 = i + 1;
     uint64_t iwt = uint64_t{1} << i;
-    Weight wt = iwt;
 
     vector<Lit> snInputs{inputBins[i]};
     if (i < inputBins.size() - 1) {
@@ -288,7 +284,8 @@ WtSortNet::WtSortNet(SumManager& sm, const vector<Lit>& inputs,
       for (size_t j = 1; j < prev_outputs.size(); j += 2)
         snInputs.push_back(prev_outputs[j]);
     }
-    inets.emplace_back(isortNet{SortNet{sm, snInputs, wt}, tare, pof2, iwt});
+
+    inets.emplace_back(isortNet{SortNet{sm, snInputs, iwt}, tare, pof2, iwt});
   }
 }
 

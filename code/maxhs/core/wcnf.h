@@ -26,21 +26,22 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <iostream>
 #include <limits>
+#include <ostream>
 #include <string>
 #include <vector>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
-#include "glucose/mtl/Heap.h"
+#include "../glucose/core/SolverTypes.h"
+#include "../glucose/mtl/Heap.h"
 #else
-#include "minisat/core/SolverTypes.h"
-#include "minisat/mtl/Heap.h"
+#include "../minisat/core/SolverTypes.h"
+#include "../minisat/mtl/Heap.h"
 #endif
 
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/ds/packed.h"
-#include "maxhs/ifaces/satsolver.h"
-#include "maxpre/src/preprocessorinterface.hpp"
+#include "../core/maxsolvertypes.h"
+#include "../ds/packed.h"
+#include "../ifaces/satsolver.h"
+#include "../maxpre/src/preprocessorinterface.hpp"
 
 using std::cout;
 
@@ -65,7 +66,7 @@ class SC_mx {
      the soft clause.
   */
  public:
-  SC_mx(const vector<Lit> blits, bool is_core, Lit dlit)
+  SC_mx(const vector<Lit>& blits, bool is_core, Lit dlit)
       : _blits{blits}, _dlit{dlit}, _is_core{is_core} {}
   // if is_core then
   //  at most one of the blits can be true (at most one of the
@@ -77,9 +78,9 @@ class SC_mx {
   //  corresponding soft clauses can be satisfied)
   //  and if dlit is false then one of the blits is false.
 
-  const vector<Lit>& soft_clause_lits() const { return _blits; }
-  bool is_core() const { return _is_core; }
-  Lit encoding_lit() const { return _dlit; }
+  [[nodiscard]] const vector<Lit>& soft_clause_lits() const { return _blits; }
+  [[nodiscard]] bool is_core() const { return _is_core; }
+  [[nodiscard]] Lit encoding_lit() const { return _dlit; }
   // modifying versions
   vector<Lit>& soft_clause_lits_mod() { return _blits; }
   Lit& encoding_lit_mod() { return _dlit; }
@@ -98,20 +99,21 @@ inline std::ostream& operator<<(std::ostream& os, const SC_mx& mx) {
 }
 
 class Wcnf {
+  friend Bvars;
  public:
-  bool inputDimacs(const std::string input_name, const std::string file_name,
+  bool inputDimacs(const std::string& input_name, const std::string& file_name,
                    bool preprocess);
   // input clauses
   void set_dimacs_params(int nvars, int nclauses,
-                         Weight top = std::numeric_limits<Weight>::max());
+                         uint64_t top = UINT64_MAX);
   // time to parse the instance
-  double parseTime() const { return parsing_time; }
+  [[nodiscard]] double parseTime() const { return parsing_time; }
   // total time to parse and preprocess the instance.
-  double inputTime() const { return input_time; }
+  [[nodiscard]] double inputTime() const { return input_time; }
 
   // api-support for adding hard or soft clauses
   void addHardClause(vector<Lit>& lits);
-  void addSoftClause(vector<Lit>& lits, Weight w);
+  void addSoftClause(vector<Lit>& lits, uint64_t w);
   void addHardClause(Lit p) {
     vector<Lit> tmp{p};
     addHardClause(tmp);
@@ -120,16 +122,15 @@ class Wcnf {
     vector<Lit> tmp{p, q};
     addHardClause(tmp);
   }
-  void addSoftClause(Lit p, Weight w) {
+  void addSoftClause(Lit p, uint64_t w) {
     vector<Lit> tmp{p};
     addSoftClause(tmp, w);
   }
-  void addSoftClause(Lit p, Lit q, Weight w) {
+  void addSoftClause(Lit p, Lit q, uint64_t w) {
     vector<Lit> tmp{p, q};
     addSoftClause(tmp, w);
   }
 
-  void addSumConst();
   // modify Wcnf. This might add new variables. But all variables
   // in the range 0--dimacs_nvars-1 are preserved. New variables
   // only exist above that range.
@@ -138,8 +139,8 @@ class Wcnf {
   //      added on top of any added new variables arising from transformations
 
   void simplify();
-  bool orig_all_lits_are_softs() const { return orig_all_lits_soft; }
-  bool is_hitting_set_problem() { return is_hitting_set; }
+  [[nodiscard]] bool orig_all_lits_are_softs() const { return orig_all_lits_soft; }
+  [[nodiscard]] bool is_hitting_set_problem() const { return is_hitting_set; }
 
   // print info
   void printFormulaStats();
@@ -157,66 +158,69 @@ class Wcnf {
   //  stdin we must store a copy of the instance---which can use a
   //  non-trivial amount of memory. This copy is only available if
   //  chkSoln is on.
-  Weight checkModel(const vector<lbool>& ubmodel, int& nfalseSofts);
+  uint64_t checkModel(const vector<lbool>& ubmodel, int& nfalseSofts);
+  [[nodiscard]] bool isUsingMaxPre() const { return using_maxpre; }
+  uint64_t checkPreprocessingModel(const vector<lbool>& model, int& nfalseSofts);
+  vector<lbool> rewriteModelToPreprocessing(const vector<lbool>& ubmodel);
 
-  const MaxHS::Packed_vecs<Lit>& hards() const { return hard_cls; }
-  const MaxHS::Packed_vecs<Lit>& softs() const { return soft_cls; }
-  const vector<Weight>& softWts() const { return soft_clswts; }
-  vector<Lit> getSoft(int i) const { return soft_cls.getVec(i); }
-  vector<Lit> getHard(int i) const { return hard_cls.getVec(i); }
+  [[nodiscard]] const MaxHS::Packed_vecs<Lit>& hards() const { return hard_cls; }
+  [[nodiscard]] const MaxHS::Packed_vecs<Lit>& softs() const { return soft_cls; }
+  [[nodiscard]] const vector<uint64_t>& softWts() const { return soft_clswts; }
+  [[nodiscard]] vector<Lit> getSoft(const int i) const { return soft_cls.getVec(i); }
+  [[nodiscard]] vector<Lit> getHard(const int i) const { return hard_cls.getVec(i); }
 
-  Weight getWt(int i) const { return soft_clswts[i]; }
-  size_t softSize(int i) const { return soft_cls.ithSize(i); }
-  size_t hardSize(int i) const { return hard_cls.ithSize(i); }
+  [[nodiscard]] uint64_t getWt(int i) const { return soft_clswts[i]; }
+  [[nodiscard]] size_t softSize(int i) const { return soft_cls.ithSize(i); }
+  [[nodiscard]] size_t hardSize(int i) const { return hard_cls.ithSize(i); }
 
-  Weight totalWt() const { return baseCost() + totalClsWt(); }
-  Weight totalClsWt() const { return total_cls_wt; }
-  Weight baseCost() const { return base_cost; }
+  [[nodiscard]] uint64_t totalWt() const { return baseCost() + totalClsWt(); }
+  [[nodiscard]] uint64_t totalClsWt() const { return total_cls_wt; }
+  [[nodiscard]] uint64_t baseCost() const { return base_cost; }
 
   // info about wcnf
-  size_t nHards() const { return hard_cls.size(); }
-  size_t nSofts() const { return soft_cls.size(); }
-  size_t n_non_unit_softs() const;
-  size_t nCls() const { return nHards() + nSofts(); }
+  [[nodiscard]] size_t nHards() const { return hard_cls.size(); }
+  [[nodiscard]] size_t nSofts() const { return soft_cls.size(); }
+  [[nodiscard]] size_t n_non_unit_softs() const;
+  [[nodiscard]] size_t nCls() const { return nHards() + nSofts(); }
   //sat solver does not get feed unit softs
-  size_t n_clauses_for_solvers() const { return nHards() + n_non_unit_softs(); }
+  [[nodiscard]] size_t n_clauses_for_solvers() const { return nHards() + n_non_unit_softs(); }
   // including extra variables added via transformations
-  size_t nVars() const { return maxvar + 1; }
+  [[nodiscard]] size_t nVars() const { return maxvar + 1; }
 
-  Var maxVar() const {
+  [[nodiscard]] Var maxVar() const {
     return maxvar;
   }  // Users should regard this as being the number of vars
 
-  Weight minSftWt() const { return wt_min; }
-  Weight maxSftWt() const { return wt_max; }
-  int nDiffWts() const { return diffWts.size(); }
-  bool is_unweighted() const { return diffWts.size() == 1;}
-  bool is_weighted() const {return diffWts.size() > 1; }
-  const vector<Weight>& getDiffWts() { return diffWts; }
+  [[nodiscard]] uint64_t minSftWt() const { return wt_min; }
+  [[nodiscard]] uint64_t maxSftWt() const { return wt_max; }
+  [[nodiscard]] size_t nDiffWts() const { return diffWts.size(); }
+  [[nodiscard]] bool is_unweighted() const { return diffWts.size() == 1;}
+  [[nodiscard]] bool is_weighted() const {return diffWts.size() > 1; }
+  const vector<uint64_t>& getDiffWts() { return diffWts; }
   const vector<int>& getDiffWtCounts() { return diffWtCounts; }
-  const vector<Weight>& getTransitionWts() { return transitionWts; }
-  Weight aveSftWt() const { return wt_mean; }
-  Weight varSftWt() const { return wt_var; }
+  const vector<uint64_t>& getTransitionWts() { return transitionWts; }
+  [[nodiscard]] long double aveSftWt() const { return wt_mean; }
+  [[nodiscard]] long double varSftWt() const { return wt_var; }
 
-  bool isUnsat() { return unsat; }
-  bool integerWts() { return intWts; }
-  const std::string& fileName() const { return instance_file_name; }
+  [[nodiscard]] bool isUnsat() const { return unsat; }
+  [[nodiscard]] bool integerWts() const { return intWts; }
+  [[nodiscard]] const std::string& fileName() const { return instance_file_name; }
 
   // mutexes
-  const vector<SC_mx>& get_SCMxs() const { return mutexes; }
-  int n_mxes() const { return mutexes.size(); }
-  const SC_mx& get_ith_mx(int i) const { return mutexes[i]; }
-  int ith_mx_size(int i) const { return mutexes[i].soft_clause_lits().size(); }
+  [[nodiscard]] const vector<SC_mx>& get_SCMxs() const { return mutexes; }
+  [[nodiscard]] int n_mxes() const { return static_cast<int>(mutexes.size()); }
+  [[nodiscard]] const SC_mx& get_ith_mx(int i) const { return mutexes[i]; }
+  [[nodiscard]] int ith_mx_size(int i) const { return static_cast<int>(mutexes[i].soft_clause_lits().size()); }
 
   // get input file literal
-  Lit input_lit(Lit l) const {
+  [[nodiscard]] Lit input_lit(Lit l) const {
     if (static_cast<size_t>(var(l)) >= in2ex.size() ||
         in2ex[var(l)] == Minisat::var_Undef)
       return Minisat::lit_Undef;
     return Minisat::mkLit(in2ex[var(l)], sign(l));
   }
 
-  vector<Lit> vec_to_file_lits(const vector<Lit>& v) {
+  [[nodiscard]] vector<Lit> vec_to_file_lits(const vector<Lit>& v) const {
     vector<Lit> fv;
     for (auto l : v) fv.push_back(input_lit(l));
     return fv;
@@ -231,14 +235,14 @@ class Wcnf {
 
   // input clauses from file (as +/- ints)
 
-  Weight get_wt(const char*& cur_pos, const std::string& ln);
+  uint64_t get_wt(const char*& cur_pos, const std::string& ln) const;
   void get_file_lits(vector<int>& lits, const char*& cur_pos,
                      const std::string& ln);
-  bool seen_clause, seen_p_line, isWcnf;
+  bool seen_clause = false, seen_p_line = false, isWcnf = false;
   vector<int> input_cls;
   void add_file_hard_clause(const vector<int>&);
-  void add_file_soft_clause(const vector<int>&, Weight);
-  void add_file_dimacs_clause(const vector<int>&, Weight);
+  void add_file_soft_clause(const vector<int>&, uint64_t);
+  void add_file_dimacs_clause(const vector<int>&, uint64_t);
 
   void update_maxorigvar(const vector<Lit>& lits);
   void update_maxorigvar(Lit lt);
@@ -251,12 +255,12 @@ class Wcnf {
     vector<Lit> tmp{p, q};
     _addHardClause(tmp);
   }
-  void _addSoftClause(vector<Lit>& lits, Weight w);
-  void _addSoftClause(Lit p, Weight w) {
+  void _addSoftClause(vector<Lit>& lits, uint64_t w);
+  void _addSoftClause(Lit p, uint64_t w) {
     vector<Lit> tmp{p};
     _addSoftClause(tmp, w);
   }
-  void _addSoftClause(Lit p, Lit q, Weight w) {
+  void _addSoftClause(Lit p, Lit q, uint64_t w) {
     vector<Lit> tmp{p, q};
     _addSoftClause(tmp, w);
   }
@@ -267,17 +271,17 @@ class Wcnf {
   void subEqsAndUnits();
   MaxHS::Packed_vecs<Lit> reduce_by_eqs_and_units(
       SatSolver* sat_solver, const MaxHS::Packed_vecs<Lit>& cls, bool softs);
-  void rm_subsumed_softs();
+  void rm_subsumed_softs(bool only_duplicates);
   bool test_all_lits_are_softs();
   bool test_if_input_is_hitting_set();
-  void feed_sat_solver_hards(SatSolver* const);
+  void feed_sat_solver_hards(SatSolver*);
   void simpleHarden();
   void mxBvars();
   vector<vector<Lit>> mxFinder(Bvars&);
-  void processMxs(const vector<vector<Lit>>, Bvars&);
+  void processMxs(const vector<vector<Lit>>&, Bvars&);
   void remapVars();
-  Var maxOrigVar() const { return maxorigvar; }        // input variables
-  size_t nOrigVars() const { return maxorigvar + 1; }  // are for private use.
+  [[nodiscard]] Var maxOrigVar() const { return maxorigvar; }        // input variables
+  [[nodiscard]] size_t nOrigVars() const { return maxorigvar + 1; }  // are for private use.
   maxPreprocessor::PreprocessorInterface* pif{};
   void try_maxpre();
   void use_orig_instance();
@@ -292,30 +296,31 @@ class Wcnf {
   int nfalse_softs{};
   double parsing_time{};
   double input_time{};
-  Weight total_cls_wt{};  // Weight of soft clauses after simplifications.
-  Weight base_cost{};
+  uint64_t total_cls_wt{};  // Weight of soft clauses after simplifications.
+  uint64_t base_cost{};
   // weight of a hardclause...typically sum of soft clause weights + 1
-  Weight dimacs_top{std::numeric_limits<Weight>::max()};
-  Weight wt_var{}, wt_mean{}, wt_min{}, wt_max{};
+  uint64_t dimacs_top{UINT64_MAX};
+  uint64_t wt_min{}, wt_max{};
+  long double wt_mean{}, wt_var{};
   std::string instance_file_name;
   bool unsat{false};
   bool intWts{true};
   bool orig_all_lits_soft{false};
   bool is_hitting_set{false};
-  vector<Weight> diffWts;
+  vector<uint64_t> diffWts;
   vector<int> diffWtCounts;
 
   vector<char> orig_unit_soft;
-  vector<Weight> transitionWts;  // weights w s.t. sum of soft clauses with
+  vector<uint64_t> transitionWts;  // weights w s.t. sum of soft clauses with
                                  // weight less that w is less than w
-  MaxHS::Packed_vecs<Lit> hard_cls;
-  MaxHS::Packed_vecs<Lit> soft_cls;
-  vector<Weight> soft_clswts;
+  mutable MaxHS::Packed_vecs<Lit> hard_cls;
+  mutable MaxHS::Packed_vecs<Lit> soft_cls;
+  vector<uint64_t> soft_clswts;
   // store unchanged copy of input formula if verifying (stored in
   // original file format--as + and negative numbers)
   MaxHS::Packed_vecs<int> file_hards;
   MaxHS::Packed_vecs<int> file_softs;
-  vector<Weight> file_wts;
+  vector<uint64_t> file_wts;
 
   // store preprocessing computation for remaping.
   int nOrigUnits{};
@@ -363,7 +368,7 @@ class Wcnf {
   vector<char> flipped_vars;  // convert unit softs to contain positive lit.
                               // must remove dups first
   vector<Var> ex2in, in2ex;
-  Lit map_in2ex(Lit l) const {
+  [[nodiscard]] Lit map_in2ex(Lit l) const {
     assert(static_cast<size_t>(var(l)) < in2ex.size() &&
            in2ex[var(l)] != Minisat::var_Undef);
     return Minisat::mkLit(in2ex[var(l)], sign(l));
@@ -372,8 +377,8 @@ class Wcnf {
   struct SftClsData {
     uint32_t index;
     uint32_t hash;
-    Weight w;  // weight == 0 ==> redundant
-    SftClsData(uint32_t i, uint32_t h, Weight wt) : index{i}, hash{h}, w{wt} {}
+    uint64_t w;  // weight == 0 ==> redundant
+    SftClsData(uint32_t i, uint32_t h, uint64_t wt) : index{i}, hash{h}, w{wt} {}
   };
 
   void initSftClsData(vector<SftClsData>& cdata);

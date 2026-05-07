@@ -23,10 +23,10 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ***********/
 #include <vector>
 
-#include "maxhs/core/lslnssolver.h"
-#include "maxhs/ifaces/cadicalsatsolver.h"
-#include "maxhs/ifaces/satsolver.h"
-#include "maxhs/utils/options.h"
+#include "lslnssolver.h"
+#include "../ifaces/cadicalsatsolver.h"
+#include "../ifaces/satsolver.h"
+#include "../utils/options.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -77,7 +77,7 @@ void LSLNS_solver::solve() {
     unsat = true;
     return;
   }
-  for (int i = 0; i < opt_epochs; i++) {
+  for (unsigned int i = 0; i < opt_epochs; i++) {
     local_search();
     // large_neighbourhood_search();
   }
@@ -85,11 +85,11 @@ void LSLNS_solver::solve() {
 
 bool LSLNS_solver::get_initial_feasible_model() {
   SatSolver_uniqp satsolver{new cadicalSolver};
-  Var bvar = theWcnf->nVars();
+  Var bvar = static_cast<int>(theWcnf->nVars());
   satsolver->set_option("phase", false);
-  for (size_t i = 0; i < theWcnf->nHards(); i++)
+  for (int i = 0; i < static_cast<int>(theWcnf->nHards()); i++)
     satsolver->addClause(theWcnf->getHard(i));
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     std::vector<Lit> sftCls{theWcnf->getSoft(i)};
     sftCls.push_back(Minisat::mkLit(bvar++));
     satsolver->addClause(sftCls);
@@ -99,7 +99,7 @@ bool LSLNS_solver::get_initial_feasible_model() {
     return false;
   else {
     best_model.resize(theWcnf->nVars(), l_Undef);
-    for (size_t i = 0; i < theWcnf->nVars(); i++)
+    for (int i = 0; i < static_cast<int>(theWcnf->nVars()); i++)
       best_model[i] = satsolver->modelValue(i);
     return true;
   }
@@ -120,7 +120,7 @@ int LSLNS_solver::print_soln_stats() {
   std::vector<lbool> external_model = theWcnf->rewriteModelToInput(best_model);
   int nfalseSofts;
   auto w = theWcnf->checkModel(best_model, nfalseSofts);
-  cout << "o " << wt_fmt(w) << '\n';
+  cout << "o " << w << '\n';
   if (params.printSoln) {
     if (params.printOldFormat) {
       std::string vline(external_model.size() + 2, ' ');

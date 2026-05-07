@@ -4,18 +4,6 @@
 // generation of 'build.hpp' through '../scripts/make-build-header.sh' by
 // defining '-DNBUILD'.  Then we try to guess part of the configuration.
 
-/* Fahiem Bacchus changes start. */
-//#ifndef NBUILD
-//#if __GNUC__ > 4
-//#if __has_include(<build.hpp>)
-#include "build.hpp"
-//#endif // __has_include
-//#else
-//#include <build.hpp>
-//#endif // __GNUC > 4
-//#endif // NBUILD
-/* Fahiem Bacchus changes end. */
-
 #ifndef NBUILD
 #if __GNUC__ > 4
 #if __has_include(<build.hpp>)
@@ -36,7 +24,7 @@
 
 #ifdef NBUILD
 #ifndef VERSION
-#define VERSION "2.0.0"
+#define VERSION "3.0.0"
 #endif // VERSION
 #endif // NBUILD
 
@@ -44,9 +32,11 @@
 
 // The copyright of the code is here.
 
-static const char *COPYRIGHT =
-    "Copyright (c) 2016-2024 A. Biere, M. Fleury, N. Froleyks, K. Fazekas, "
-    "F. Pollitt";
+static const char *COPYRIGHT = "Copyright (c) 2016-2025";
+static const char *AUTHORS =
+    "A. Biere, M. Fleury, N. Froleyks, K. Fazekas, F. Pollitt, T. Faller";
+static const char *AFFILIATIONS =
+    "JKU Linz, University of Freiburg, TU Wien";
 
 /*------------------------------------------------------------------------*/
 
@@ -106,6 +96,8 @@ namespace CaDiCaL {
 
 const char *version () { return VERSION; }
 const char *copyright () { return COPYRIGHT; }
+const char *authors () { return AUTHORS; }
+const char *affiliations () { return AFFILIATIONS; }
 const char *signature () { return "cadical-" VERSION SHORTIDSTR; }
 const char *identifier () { return IDENTIFIER; }
 const char *compiler () { return COMPILER; }

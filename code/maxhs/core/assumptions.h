@@ -29,8 +29,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <random>
 #include <vector>
 
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/ifaces/satsolver.h"
+#include "../ifaces/satsolver.h"
 
 class Bvars;
 class SumManager;
@@ -57,7 +56,7 @@ class Assumps {
   // not part of assumption
   void exclude(const vector<Minisat::Lit>& ex);
   void update(const vector<Minisat::Lit>& conflict, bool remove);
-  const vector<Minisat::Lit>& vec() const { return assumps; }
+  [[nodiscard]] const vector<Minisat::Lit>& vec() const { return assumps; }
   template <class Compare> void sort(Compare comp) {
     std::sort(assumps.begin(), assumps.end(), comp);
     setMap();

@@ -24,7 +24,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef PARAMS_h
 #define PARAMS_h
 #include <string>
-#include "maxhs/core/maxsolvertypes.h"
+#include "../core/maxsolvertypes.h"
 
 class Params {
   // MaxSolver helper class to manage its settable parameters.
@@ -76,6 +76,7 @@ class Params {
   double all_seeded_2nd_abs_cpu;
 //  int max_optimizer_calls_before_opt;
   bool lp_harden;
+    bool lp_harden_reduced;
 
   int sort_assumps;
   bool bestmodel_mipstart;
@@ -99,7 +100,6 @@ class Params {
   // double trypop_feedtime_lb;
   int trypop;
   int conflicts_from_ub;
-  bool preprocess;
   bool wcnf_eqs;
   bool wcnf_harden;
   bool wcnf_units;
@@ -128,6 +128,7 @@ class Params {
   double mx_cpu_lim;
   std::string instance_file_name;
   std::string optimizer;
+  std::string maxpre_technique;
 };
 
 extern Params params;

@@ -26,9 +26,9 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 #include <string.h>
 #include <iostream>
 
-#include "glucose/mtl/IntTypes.h"
-#include "glucose/mtl/Vec.h"
-#include "glucose/utils/ParseUtils.h"
+#include "../mtl/IntTypes.h"
+#include "../mtl/Vec.h"
+#include "../utils/ParseUtils.h"
 
 namespace Glucose {
 

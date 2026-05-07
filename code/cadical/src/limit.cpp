@@ -23,7 +23,7 @@ Last::Last () { memset (this, 0, sizeof *this); }
 
 Inc::Inc () {
   memset (this, 0, sizeof *this);
-  decisions = conflicts = -1; // unlimited
+  ticks = decisions = conflicts = -1; // unlimited
 }
 
 void Internal::limit_terminate (int l) {
@@ -62,19 +62,29 @@ void Internal::limit_decisions (int l) {
   }
 }
 
-/* Fahiem Bacchus changes start. */
-void Internal::limit_propagations(int64_t l) {
+void Internal::limit_propagations (int l) {
   if (l < 0 && inc.propagations < 0) {
-    LOG("keeping unbounded proapgation limit");
+    LOG ("keeping unbounded decision limit");
   } else if (l < 0) {
-    LOG("reset propagation limit to be unbounded");
+    LOG ("reset decision limit to be unbounded");
     inc.propagations = -1;
   } else {
     inc.propagations = l;
-    LOG("new propagation limit of %d progation", l);
+    LOG ("new decision limit of %d decisions", l);
   }
 }
-/* Fahiem Bacchus changes end. */
+
+void Internal::limit_ticks (int64_t l) {
+  if (l < 0 && inc.ticks < 0) {
+    LOG ("keeping unbounded ticks limit");
+  } else if (l < 0) {
+    LOG ("reset ticks limit to be unbounded");
+    inc.ticks = -1;
+  } else {
+    inc.ticks = l;
+    LOG ("new ticks limit of %" PRId64 " ticks", l);
+  }
+}
 
 void Internal::limit_preprocessing (int l) {
   if (l < 0) {
@@ -103,9 +113,6 @@ void Internal::limit_local_search (int l) {
 bool Internal::is_valid_limit (const char *name) {
   if (!strcmp (name, "terminate"))
     return true;
-  /* Fahiem Bacchus changes start. */
-  if (!strcmp(name, "propagations")) return true;
-  /* Fahiem Bacchus changes end. */
   if (!strcmp (name, "conflicts"))
     return true;
   if (!strcmp (name, "decisions"))
@@ -114,16 +121,18 @@ bool Internal::is_valid_limit (const char *name) {
     return true;
   if (!strcmp (name, "localsearch"))
     return true;
+  if (!strcmp (name, "ticks"))
+    return true;
+  if (!strcmp (name, "propagations"))
+    return true;
   return false;
 }
 
-bool Internal::limit (const char *name, int l) {
+bool Internal::
+  limit (const char *name, int l) {
   bool res = true;
   if (!strcmp (name, "terminate"))
     limit_terminate (l);
-  /* Fahiem Bacchus changes start. */
-  else if (!strcmp(name, "propagations"))  limit_propagations(l);
-  /* Fahiem Bacchus changes end. */
   else if (!strcmp (name, "conflicts"))
     limit_conflicts (l);
   else if (!strcmp (name, "decisions"))
@@ -132,6 +141,10 @@ bool Internal::limit (const char *name, int l) {
     limit_preprocessing (l);
   else if (!strcmp (name, "localsearch"))
     limit_local_search (l);
+  else if (!strcmp (name, "ticks"))
+    limit_ticks (l);
+  else if (!strcmp (name, "propagations"))
+    limit_propagations(l);
   else
     res = false;
   return res;
@@ -144,6 +157,8 @@ void Internal::reset_limits () {
   limit_decisions (-1);
   limit_preprocessing (0);
   limit_local_search (0);
+  limit_ticks (-1);
+  limit_propagations(-1);
 }
 
 } // namespace CaDiCaL

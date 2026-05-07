@@ -24,21 +24,18 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef __SUM_MANAGER__
 #define __SUM_MANAGER__
 
-#include <stdint.h>
-#include <string.h>
+#include <cstdint>
 #include <map>
-#include <queue>
 #include <set>
 #include <vector>
 
-#include "maxhs/core/bvars.h"
-#include "maxhs/core/graph.h"
-#include "maxhs/core/maxsolver.h"
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/core/sortnet.h"
-#include "maxhs/core/sumauxstruct.h"
-#include "maxhs/ds/packed.h"
-#include "maxhs/ifaces/satsolver.h"
+#include "../core/bvars.h"
+#include "../core/graph.h"
+#include "../core/maxsolver.h"
+#include "../core/sortnet.h"
+#include "../core/sumauxstruct.h"
+#include "../ds/packed.h"
+#include "../ifaces/satsolver.h"
 
 using Minisat::toInt;
 using std::map;
@@ -59,13 +56,13 @@ class SumManager {
  public:
   SumManager(Bvars& b, MaxHS::MaxSolver* maxhs, MaxHS_Iface::Muser* m,
                    MaxHS_Iface::SatSolver* s);
-  bool summations_active() const { return !sums_list.empty(); }
-  size_t nb_summations() const { return sums_list.size(); }
+  [[nodiscard]] bool summations_active() const { return !sums_list.empty(); }
+  [[nodiscard]] size_t nb_summations() const { return sums_list.size(); }
   void add_core(const vector<Lit>& core);
   void compute_abstraction(double timebound, bool full = false);
   Lit getNextOLit(Lit l);
 
-  int get_olit_index(Lit l) const {
+  [[nodiscard]] int get_olit_index(Lit l) const {
     assert(isSoutput(l));
     return output_var_to_sout_index[toInt(var(l))];
   }
@@ -75,7 +72,7 @@ class SumManager {
     return get_olit_sref(l)->getInputs();
   }
 
-  const vector<Lit>& get_olits_from_olit(Lit l) const {
+  [[nodiscard]] const vector<Lit>& get_olits_from_olit(Lit l) const {
     assert(isSoutput(l));
     return get_olit_sref(l)->getOutputs();
   }
@@ -89,21 +86,21 @@ class SumManager {
   }
 
   int get_sum_size_from_sidx(int sidx) {
-    return sums_list[sidx]->getSize();
+    return static_cast<int>(sums_list[sidx]->getSize());
   }
 
-  int get_n_true_outs(int sidx) const {
+  [[nodiscard]] int get_n_true_outs(int sidx) const {
     return sums_list[sidx]->getOutTrue();
   }
 
-  vector<int> get_top_level_sidxes() const;
+  [[nodiscard]] vector<int> get_top_level_sidxes() const;
 
   bool isSinput(Lit l) const {
     return (static_cast<size_t>(toInt(var(l))) < input_var_to_sref.size()) &&
            input_var_to_sref[toInt(var(l))] != NullSRef;
   }
 
-  int get_Sinput_idx(Lit l) const {
+  [[nodiscard]] int get_Sinput_idx(Lit l) const {
     assert(isSinput(l));
     return input_var_to_sidx[toInt(var(l))];
   }
@@ -117,19 +114,19 @@ class SumManager {
       return lit_Undef;
   }
 
-  bool isSoutput(Lit l) const { return isSoutput(var(l)); }
+  [[nodiscard]] bool isSoutput(Lit l) const { return isSoutput(var(l)); }
 
-  bool isSoutput(Var v) const {
+  [[nodiscard]] bool isSoutput(Var v) const {
     return (static_cast<size_t>(toInt(v)) < output_var_to_sref.size()) &&
            output_var_to_sref[toInt(v)] != NullSRef;
   }
 
-  bool isPositiveSoutput(Lit l) const { return isSoutput(l) && !sign(l); }
-  bool isNegativeSoutput(Lit l) const { return isSoutput(l) && sign(l); }
+  [[nodiscard]] bool isPositiveSoutput(Lit l) const { return isSoutput(l) && !sign(l); }
+  [[nodiscard]] bool isNegativeSoutput(Lit l) const { return isSoutput(l) && sign(l); }
 
   void report_on_summations();
   void unset_all_exhaust_flags();
-  bool all_summations_exhausted() const;
+  [[nodiscard]] bool all_summations_exhausted() const;
   void exhaust_top_level();
 
   /*TEST*/
@@ -142,8 +139,8 @@ class SumManager {
 
   void start_timer(double timebound);
   double time_bound;
-  bool timeout();
-  double time_remaining();
+  bool timeout() const;
+  double time_remaining() const;
 
   void abstract_cores(bool full);
   SRef build_sum(const vector<Var>&);
@@ -158,37 +155,35 @@ class SumManager {
   vector<SRef> get_subSums(SRef t);
   lbool sat_solve_update_assumps(vector<Lit>&, vector<Lit>&);
 
-  SRef get_ilit_sref(Lit l) const {
+  [[nodiscard]] SRef get_ilit_sref(Lit l) const {
     assert(isSinput(l));
     return input_var_to_sref[toInt(var(l))];
   }
-  SRef get_olit_sref(Lit l) const { return get_olit_sref(var(l)); }
-  SRef get_olit_sref(Var v) const {
+  [[nodiscard]] SRef get_olit_sref(Lit l) const { return get_olit_sref(var(l)); }
+  [[nodiscard]] SRef get_olit_sref(Var v) const {
     assert(isSoutput(v));
     return output_var_to_sref[toInt(v)];
   }
-  Weight get_weight_of_lit(Lit l) const {
+  [[nodiscard]] uint64_t get_weight_of_lit(Lit l) const {
     if (isSoutput(l)) {
       return get_olit_sref(l)->getWeight();
     } else {
       return bvars.wt(l);
     }
   }
-  Weight get_weight_of_var(Var v) const {
+  [[nodiscard]] uint64_t get_weight_of_var(Var v) const {
     if (isSoutput(v)) {
       return get_olit_sref(v)->getWeight();
     } else {
       return bvars.wt(v);
     }
   }
-  void addClausesToSolvers(const vector<vector<Lit>> cnf);
+  void addClausesToSolvers(const vector<vector<Lit>>& cnf);
   void update_maps(SRef t, size_t sidx);
   Lit output_to_firstinput(Lit l) { return get_olit_sref(l)->getInputs()[0]; }
-  Weight computeSumLB();
+  uint64_t computeSumLB();
   int computeTotSumVars();
   bool allSumsExhausted();
-  void addNewNodesToGraph(vector<Lit>& toAdd);
-  void updateExistingNodesinGraph(vector<Lit>& lits_to_add);
   void resizeMaps();
   void setValuedOuts(SRef t);
   bool checkOutputs(SRef t);

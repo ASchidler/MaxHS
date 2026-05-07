@@ -1,71 +1,53 @@
 This is an updated version of the original MaxHS solver (https://github.com/fbacchus/MaxHS) developed by Jessica Davies, Fahiem Bacchus, and Randy Hickey.
 This update is developed and maintained by Edgar Justus, Mathias Fleury, Tobias Paxian, and Andre Schidler.
+We are happy for any contributions.
 
 Compared to the original version, we have:
 - Fixed several bugs using fuzzing.
-- Updated the used SAT solver to cadical 2.1.3 (an update to 2.2 is WIP).
+- Updated the used SAT solver to CaDiCaL 3.
+- Updated to MaxPre 2.2
 - Implemented the possibility of switching between different MIP solvers. Implementations for CPLEX, SCIP, and SCIP in exact mode exist.
+- Switched to CMake
 
 Known Issues:
-- The used version of MaxPre contains bugs, we are working on implementing MaxPre 2.
-- The preprocessing when disabling MaxPre has more severe bugs. This is known, but we do not plan to fix it.
+- There is a rare case where SCIP returns the wrong result, in our tests setting -no-lp-harden-reduced avoid the issue.
+- The LNS component is not yet built.
+
+
 
 ================================================================================
 MaxHS---a maxsat solver expoiting a hybrid approach between SAT and
-MIPS. The code uses minisat as the SAT solver and CPLEX from IBM as
-the MIPS solver. The Makefile setup is a modification of the minisat
-Makefile. 
+MIPS.
 
 ---------------------------------------------------------------------
 
 Building and installing:
 -----------------------
-0) Get CPLEX. 
+0) Get CPLEX or SCIP.
 -------------
-   You need the CPLEX static libraries to link against. CPLEX is
-   available from IBM under their academic Initiative program. It is
-   free to faculty members and graduate students in academia. 
+    You can obtain CPLEX from https://www.ibm.com/academic
+    and the SCIP OptSuite from https://www.scipopt.org.
+    Make sure that SCIP builds with exact mode enabled
+    if you want to use the optimizer scip_exact.
 
-   try https://www.ibm.com/academic 
+1) clone maxhs from https://github.com/aschidler/MaxHS
 
-   If that fails aa google search of 'IBM academic initiative' should
-   find the right site.  You apply for their academic initiative
-   program and then then you can download CPLEX and other IBM
-   software.
+2) Move into the MaxHS directory.
 
-   Note. CPLEX is very useful for many tasks and well worth having
-   access to irrespective of MaxHS. 
+3) Create a directory build and initialize cmake:
+mkdir build
+cd build
+cmake -DCMAKE_BUILD_TYPE=Release ..
 
-1) clone maxhs from https://github.com/fbacchus/MaxHS
+4) Add the desired parameters for cmake, possible parameters can be listed using:
+cmake -LH
 
-2) Move into the MaxHS directory and edit the Makefile to
-   properly set the following Makefile variables
+At least one optimizer must be used (USE_SCIP=Enabled or USE_CPLEX=Enabled).
 
-REQUIRED VARIABLE SETTINGS:
-===========================
+5) Build maxhs:
+make -j
 
-LINUX_CPLEXLIBDIR=<path to CPLEX library>
-   #the directory on your linux system that contains libcplex.a
-   #and libilocplex.a
-LINUX_CPLEXINCDIR=<path to CPLEX headers>
-
-and if you want to build on macos
-
-DARWIN_CPLEXLIBDIR=<path to CPLEX library>
-   #the directory on your MAC system that contains libcplex.a
-   #and libilocplex.a 
-DARWIN_CPLEXINCDIR=<path to CPLEX headers>
-
-NOTE: you do not have to set both the LINUX_ and DARWIN_ variables, just
-the ones for the operating system you are using. 
-
-3) Build
------------
-In the MaxHS directory execute
-
-make
-
-4) Run
+6) Run
 ---------
 The executable is built in MaxHS/build/release/bin/ if you change to that
 directory you should be able to execute
@@ -78,15 +60,4 @@ or
 ./maxhs --help-verb
 
 to obtain a listing of the available parameter settings
-
-================================================================================
-Directory Overview:
-
-maxhs/                  MaxHs code
-minisat/                Minisat SAT solver with changes to make assumptions more
-                        efficient
-glucose/                Glucose SAT solver 
-README
-LICENSE
-================================================================================
 

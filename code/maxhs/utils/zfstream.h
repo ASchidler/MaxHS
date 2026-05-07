@@ -31,7 +31,7 @@ class gzfilebuf : public std::streambuf {
   gzfilebuf();
 
   //  Destructor.
-  virtual ~gzfilebuf();
+  ~gzfilebuf() override;
 
   /**
    *  @brief  Set compression level and strategy on the fly.
@@ -51,7 +51,7 @@ class gzfilebuf : public std::streambuf {
    *  @brief  Check if file is open.
    *  @return  True if file is open.
    */
-  bool is_open() const { return (file != NULL); }
+  [[nodiscard]] bool is_open() const { return (file != nullptr); }
 
   /**
    *  @brief  Open gzipped file.
@@ -93,7 +93,7 @@ class gzfilebuf : public std::streambuf {
    *  This indicates number of characters in get area of stream buffer.
    *  These characters can be read without accessing the gzipped file.
    */
-  virtual std::streamsize showmanyc();
+  std::streamsize showmanyc() override;
 
   /**
    *  @brief  Fill get area from gzipped file.
@@ -102,7 +102,7 @@ class gzfilebuf : public std::streambuf {
    *  This actually reads characters from gzipped file to stream
    *  buffer. Always buffered.
    */
-  virtual int_type underflow();
+  int_type underflow() override;
 
   /**
    *  @brief  Write put area to gzipped file.
@@ -113,7 +113,7 @@ class gzfilebuf : public std::streambuf {
    *  gzipped file. With unbuffered output this is done one
    *  character at a time.
    */
-  virtual int_type overflow(int_type c = traits_type::eof());
+  int_type overflow(int_type c) override;
 
   /**
    *  @brief  Installs external stream buffer.
@@ -123,7 +123,7 @@ class gzfilebuf : public std::streambuf {
    *
    *  Call setbuf(0,0) to enable unbuffered output.
    */
-  virtual std::streambuf* setbuf(char_type* p, std::streamsize n);
+  std::streambuf* setbuf(char_type* p, std::streamsize n) override;
 
   /**
    *  @brief  Flush stream buffer to file.
@@ -131,7 +131,7 @@ class gzfilebuf : public std::streambuf {
    *
    *  This calls underflow(EOF) to do the job.
    */
-  virtual int sync();
+  int sync() override;
 
   //
   // Some future enhancements
@@ -234,7 +234,7 @@ class gzifstream : public std::istream {
 
   explicit gzifstream(const std::string& name,
                       std::ios_base::openmode mode = std::ios_base::in)
-      : std::istream(NULL), sb() {
+      : std::istream(nullptr), sb() {
     gzifstream(name.c_str(), mode);
   }
   /**
@@ -436,7 +436,7 @@ inline gzofstream& operator<<(gzofstream& s, const gzomanip2<T1, T2>& m) {
 
 // Insert this onto stream to simplify setting of compression level
 inline gzomanip2<int, int> setcompression(int l, int s = Z_DEFAULT_STRATEGY) {
-  return gzomanip2<int, int>(&setcompression, l, s);
+  return {&setcompression, l, s};
 }
 
 #endif  // ZFSTREAM_H

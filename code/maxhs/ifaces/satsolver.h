@@ -45,17 +45,17 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include "../utils/io.h"
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
-#include "glucose/utils/System.h"
+#include "../glucose/core/SolverTypes.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/core/SolverTypes.h"
-#include "minisat/utils/System.h"
+#include "../minisat/core/SolverTypes.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/ds/packed.h"
-#include "maxhs/utils/io.h"
+#include "../ds/packed.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -98,14 +98,14 @@ constexpr int64_t init_props_per_sec_guess{1024 * 1024 * 24};
 */
 class FnOnClause {
  public:
-  virtual ~FnOnClause() {}
+  virtual ~FnOnClause() = default;
   virtual bool on_clause(std::vector<Lit>&) = 0;
 };
 
 template <typename F> class FnTraverse : public FnOnClause {
  public:
   FnTraverse(F& f) : fn{f} {}
-  bool on_clause(std::vector<Lit>& v) { return fn(v); }
+  bool on_clause(std::vector<Lit>& v) override { return fn(v); }
 
  private:
   F& fn;
@@ -119,7 +119,7 @@ class SatSolver {
   virtual const char* input_dimacs(const char* path, int& vars, int strict) = 0;
 
   // Return false if unsat already detected (solver is in inconsistent state)
-  virtual bool theory_is_unsat() const = 0;
+  [[nodiscard]] virtual bool theory_is_unsat() const = 0;
 
   // Solve with assumptions. Track statistics.
   // conflict and propagation budgets == -1 means no budget
@@ -161,17 +161,17 @@ class SatSolver {
     return solve(vector<Lit>{l}, tc);
   }
 
-  int64_t props_per_time_period(double period) {
+  [[nodiscard]] int64_t props_per_time_period(double period) const {
     // try to estimate the number of props that would be done by the
     // solver in period seconds. (Used to convert time bounds to prop
     // bounds for the solver. If very few props or very little time has
     // been spent on solving return a guess.
     if (props_per_second_uncertain())
-      return init_props_per_sec_guess * period;
+      return static_cast<int64_t>(init_props_per_sec_guess * period);
     else
-      return (getNPropagations() / totalTime) * period;
+      return static_cast<int64_t>(static_cast<double>(getNPropagations()) / totalTime * period);
   }
-  bool props_per_second_uncertain() {
+  [[nodiscard]] bool props_per_second_uncertain() const {
     return getNPropagations() < init_props_per_sec_guess || totalTime < 1.0;
   }
 
@@ -223,13 +223,13 @@ class SatSolver {
   // The SAT solver will only set those variables it has been given, so
   // values for external variables the SAT solver does not know about
   // will be l_Undef.
-  virtual lbool modelValue(Lit p) const = 0;
-  virtual lbool modelValue(Var x) const = 0;
+  [[nodiscard]] virtual lbool modelValue(Lit p) const = 0;
+  [[nodiscard]] virtual lbool modelValue(Var x) const = 0;
 
   // return l_true if literal is fixed to true, l_false if fixed to false
   // l_Undef if not forced.
-  virtual lbool fixedValue(Var x) const = 0;
-  virtual lbool fixedValue(Lit p) const = 0;
+  [[nodiscard]] virtual lbool fixedValue(Var x) const = 0;
+  [[nodiscard]] virtual lbool fixedValue(Lit p) const = 0;
   virtual vector<Lit> getForced(int) = 0;
   virtual void updateFixed() = 0;
 
@@ -237,8 +237,7 @@ class SatSolver {
   virtual Lit eqLit(Lit p) = 0;
 
   // get current clauses of sat solver (not those on extension stack)
-  virtual size_t getNclauses() const = 0;
-  virtual bool get_ith_clause(vector<Lit>& cls, size_t i) const = 0;
+  [[nodiscard]] virtual size_t getNclauses() const = 0;
   virtual bool reduce_clause_by_eqs_and_fixed_values(std::vector<Lit>&) = 0;
 
   // get all clauses including those on extension stack (post process
@@ -272,8 +271,8 @@ class SatSolver {
     timer = totalTime;
     prevSolves = solves;
   }
-  double elapTime() { return totalTime - timer; }
-  double solveTime() { return totalTime - prevTotalTime; }
+  [[nodiscard]] double elapTime() const { return totalTime - timer; }
+  [[nodiscard]] double solveTime() const { return totalTime - prevTotalTime; }
   double total_time() {
     if (stime >= 0) {
       // handle cass where interrupt happens in middle of sat solve
@@ -282,17 +281,17 @@ class SatSolver {
     }
     return totalTime;
   }
-  int nSolvesSinceTimer() { return (int)solves - prevSolves; }
-  int nSolves() { return solves; }
+  [[nodiscard]] int nSolvesSinceTimer() const { return (int)solves - prevSolves; }
+  [[nodiscard]] int nSolves() const { return solves; }
 
-  virtual int64_t getNPropagations() const = 0;
-  virtual int64_t getNDecisions() const = 0;
-  virtual int64_t getNConflicts() const = 0;
-  virtual int64_t getNEliminated() const = 0;
-  virtual int64_t getNSubstituted() const = 0;
-  virtual int64_t getNFixed() const = 0;
-  virtual int64_t getNRedundant() const = 0;
-  virtual int64_t getNIrredundant() const = 0;
+  [[nodiscard]] virtual int64_t getNPropagations() const = 0;
+  [[nodiscard]] virtual int64_t getNDecisions() const = 0;
+  [[nodiscard]] virtual int64_t getNConflicts() const = 0;
+  [[nodiscard]] virtual int64_t getNEliminated() const = 0;
+  [[nodiscard]] virtual int64_t getNSubstituted() const = 0;
+  [[nodiscard]] virtual int64_t getNFixed() const = 0;
+  [[nodiscard]] virtual int64_t getNRedundant() const = 0;
+  [[nodiscard]] virtual int64_t getNIrredundant() const = 0;
 
  protected:
   // interface to solver

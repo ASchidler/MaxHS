@@ -5,9 +5,9 @@
 
 #include <vector>
 
-#include "maxhs/core/bvars.h"
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/core/summanager.h"
+#include "../core/bvars.h"
+#include "../core/maxsolvertypes.h"
+#include "../core/summanager.h"
 
 
 
@@ -19,11 +19,11 @@ struct CBInfo {
 // with obj-value equal to LB we can terminate: that incumbent is optimal
 //(pointed out by George Katsirelos).
 Optimizer* optimizerObject;
-double LB;
-double UB;
+WeightEstimate LB;
+uint64_t UB;
 double absGap;
 double optimizer_start_ticks;
-bool found_opt;
+bool found_opt = false;
 bool found_better_soln;
 };
 
@@ -35,26 +35,23 @@ enum class Optimizer_callback_type {
 };
 enum class Optimizer_soln_status { error, no_solution, feasible, optimal };
 
-
 class Optimizer {
 public:
   virtual ~Optimizer() = default;
 
-  virtual std::pair<Weight, Optimizer_soln_status> solveBudget(
-      vector<Lit>& solution, double UB, double timeLimit,
-      Optimizer_callback_type callback_type =
-          Optimizer_callback_type::stop_less_than_ub) = 0;
+  virtual std::pair<WeightEstimate, Optimizer_soln_status> solveBudget(
+      vector<Lit>& solution, uint64_t UB, double timeLimit,
+      Optimizer_callback_type callback_type) = 0;
 
-  virtual std::pair<Weight, Optimizer_soln_status> solve(
-    vector<Lit>& solution, double UB,
-    Optimizer_callback_type callback_type =
-        Optimizer_callback_type::stop_less_than_ub) = 0;
+  virtual std::pair<WeightEstimate, Optimizer_soln_status> solve(
+    vector<Lit>& solution, uint64_t UB,
+    Optimizer_callback_type callback_type) = 0;
 
   virtual int populate(double timeLimit, double gap) = 0;
   virtual int populate(double gap) = 0;
   virtual void getPopulatedSolution(int, vector<Lit>&) = 0;
 
-  virtual Weight solve_lp_relaxation(vector<double>& solution,
+  virtual WeightEstimate solve_lp_relaxation(vector<double>& solution,
                              vector<double>& reduced_costs,
                              vector<Var>& cplex_vars) = 0;
 

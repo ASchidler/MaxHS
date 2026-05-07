@@ -20,8 +20,8 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 #ifndef Glucose_Map_h
 #define Glucose_Map_h
 
-#include "glucose/mtl/IntTypes.h"
-#include "glucose/mtl/Vec.h"
+#include "../mtl/IntTypes.h"
+#include "../mtl/Vec.h"
 
 namespace Glucose {
 

@@ -35,10 +35,9 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef GREEDYSOLVER_H
 #define GREEDYSOLVER_H
 
-#include "maxhs/core/bvars.h"
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/core/summanager.h"
-#include "maxhs/core/wcnf.h"
+#include "../core/bvars.h"
+#include "../core/summanager.h"
+#include "../core/wcnf.h"
 
 namespace MaxHS_Iface {
 class GreedySolver {
@@ -57,9 +56,9 @@ class GreedySolver {
     return tmp;
   }
 
-  double solveTime() { return totalTime - prevTotalTime; }
-  double total_time() { return totalTime; }
-  int nSolves() { return (int)solves; }
+  [[nodiscard]] double solveTime() const { return totalTime - prevTotalTime; }
+  [[nodiscard]] double total_time() const { return totalTime; }
+  [[nodiscard]] int nSolves() const { return (int)solves; }
   void printDS();  // debugging routine
 
  protected:
@@ -73,7 +72,7 @@ class GreedySolver {
   void processFalseB(int);
   vector<Lit> solve_();
 
-  Weight clsWt(int i) { return bvars.wtNcls(i); }
+  [[nodiscard]] uint64_t clsWt(int i) const { return bvars.wtNcls(i); }
   vector<int> init_sc;  // init_sc[ithSoftclause] = number of cores satisfied by
                         // ith soft clause
   vector<lbool> clsVal;  // clsVal[soft_clause_index] == l_True if soft clause
@@ -97,9 +96,15 @@ class GreedySolver {
     // x < y if satcount(x)/wt(x) > satcount(y)/wt(y)
     // assume that weights are non-zero.
     bool operator()(int x, int y) const {
-      double x_score = sc[x] * 1.0 / bvars.wtNcls(x);
-      double y_score = sc[y] * 1.0 / bvars.wtNcls(y);
-      if (x_score >= y_score) return true;
+      auto x1 = sc[x] / bvars.wtNcls(x);
+      auto y1 = sc[y] / bvars.wtNcls(y);
+      if (x1 > y1)
+        return true;
+      if (x1 < y1)
+        return false;
+      long double x2 = static_cast<long double>(sc[x] % bvars.wtNcls(x)) / static_cast<long double>(bvars.wtNcls(x));
+      long double y2 = static_cast<long double>(sc[y] % bvars.wtNcls(y)) / static_cast<long double>(bvars.wtNcls(y));
+      if (x2 >= y2) return true;
       return false;
     }
     Bvars& bvars;

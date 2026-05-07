@@ -24,10 +24,10 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <algorithm>
 #include <random>
 
-#include "maxhs/core/assumptions.h"
-#include "maxhs/core/bvars.h"
-#include "maxhs/core/summanager.h"
-#include "maxhs/utils/params.h"
+#include "../core/assumptions.h"
+#include "../core/bvars.h"
+#include "../core/summanager.h"
+#include "../utils/params.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -60,7 +60,7 @@ void Assumps::init(vector<Lit> lits) {
 void Assumps::allSoftsTrue() {
   // harden all softs not yet forced.
   assumps.clear();
-  for (size_t i = 0; i < bvars.n_bvars(); i++)
+  for (int i = 0; i < static_cast<int>(bvars.n_bvars()); i++)
     if (satsolver->fixedValue(bvars.varOfCls(i)) == l_Undef)
       assumps.push_back(~bvars.litOfCls(i));
   setMap();
@@ -158,7 +158,7 @@ bool Assumps::removeUndefs() {
 
 void Assumps::setMap() {
   std::fill(map.begin(), map.end(), -1);
-  for (size_t i = 0; i < assumps.size(); i++) {
+  for (int i = 0; i < static_cast<int>(assumps.size()); i++) {
     if (static_cast<size_t>(var(assumps[i])) >= map.size())
       map.resize(var(assumps[i]) + 1, -1);
     map[var(assumps[i])] = i;

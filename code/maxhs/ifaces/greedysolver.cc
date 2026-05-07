@@ -30,18 +30,18 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <vector>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
-#include "glucose/mtl/Heap.h"
-#include "glucose/utils/System.h"
+#include "../glucose/core/SolverTypes.h"
+#include "../glucose/mtl/Heap.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/core/SolverTypes.h"
-#include "minisat/mtl/Heap.h"
-#include "minisat/utils/System.h"
+#include "../minisat/core/SolverTypes.h"
+#include "../minisat/mtl/Heap.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/ifaces/greedysolver.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../ifaces/greedysolver.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 using namespace MaxHS_Iface;
 
@@ -110,13 +110,13 @@ bool GreedySolver::addClause(const vector<Lit>& lts) {
       c.push_back(clsi);
   }
 
-  if (c.size() == 0) {
+  if (c.empty()) {
     cout << "c ERROR added unsatisfiable core to greedy solver\n";
     cout << lts << "\n";
     return false;
   }
 
-  auto corei = cores.size();
+  auto corei = static_cast<int>(cores.size());
   ensureCore(corei);
   for (auto clsi : c) {
     occurList[clsi].push_back(corei);
@@ -143,7 +143,7 @@ bool GreedySolver::addMutexConstraint(const SC_mx& mx) {
   // preprocess mutex
   auto mx_lits{mx.soft_clause_lits()};  // at most one of these lits can be true
   if (!mx.is_core())
-    for (size_t i = 0; i < mx_lits.size(); i++) mx_lits[i] = ~mx_lits[i];
+    for (auto & mx_lit : mx_lits) mx_lit = ~mx_lit;
 
   bool oneTrue{false};
   size_t cur_size, examine;
@@ -164,7 +164,7 @@ bool GreedySolver::addMutexConstraint(const SC_mx& mx) {
       mx_lits[cur_size++] = mx_lits[examine];
   }
   mx_lits.resize(cur_size);
-  if (mx_lits.size() == 0) return true;
+  if (mx_lits.empty()) return true;
 
   if (oneTrue) {  // force remaining to false
     for (auto l : mx_lits) inputUnit(~l);
@@ -278,7 +278,7 @@ vector<Lit> GreedySolver::solve_() {
   // solution_update_summations();
 
   sftcls_heap.clear();
-  for (size_t i = 0; i < dyn_satCount.size(); i++)
+  for (int i = 0; i < static_cast<int>(dyn_satCount.size()); i++)
     if (dyn_satCount[i] > 0) sftcls_heap.insert(i);
 
   /*//DEBUG
@@ -335,8 +335,8 @@ vector<Lit> GreedySolver::solve_() {
     cout << "]\n";*/
 
   vector<Lit> tmp;
-  for (size_t i = 0; i < static_cast<size_t>(bvars.n_bvars()); i++)
-    if (i < clsVal.size() && clsVal[i] == l_True)
+  for (int i = 0; i < static_cast<int>(bvars.n_bvars()); i++)
+    if (i < static_cast<int>(clsVal.size()) && clsVal[i] == l_True)
       tmp.push_back(bvars.litOfCls(i));
     else
       tmp.push_back(~bvars.litOfCls(i));  // harden by default
@@ -397,7 +397,6 @@ value " << clsVal[clsi] << "\n";
         //DEBUG*/
       }
     }
-  return;
 }
 
 void GreedySolver::solution_update_ncore_mxes() {
@@ -407,7 +406,7 @@ void GreedySolver::solution_update_ncore_mxes() {
   int n_added_to_soln {0};
   //DEBUG*/
 
-  for (auto ncore_mx : ncore_mxes) {
+  for (const auto& ncore_mx : ncore_mxes) {
     int trueCount{0};
     bool has_unvalued{false};
     int minSatCount{-1};
@@ -503,7 +502,7 @@ void GreedySolver::printDS() {
   }
   cout << "Number of satisfied cores = " << nSatCores << "\n";
 
-  for (size_t i = 0; i < occurList.size(); ++i) {
+  for (int i = 0; i < static_cast<int>(occurList.size()); ++i) {
     cout << "Lit " << bvars.litOfCls(i) << ": [";
     for (auto ci : occurList[i]) cout << ci << ", ";
     cout << "] (" << occurList[i].size() << ") ";

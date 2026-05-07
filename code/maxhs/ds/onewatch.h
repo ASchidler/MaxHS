@@ -28,13 +28,13 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <ostream>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
+#include "../glucose/core/SolverTypes.h"
 #else
-#include "minisat/core/SolverTypes.h"
+#include "../minisat/core/SolverTypes.h"
 #endif
 
-#include "maxhs/ds/packed.h"
-#include "maxhs/utils/io.h"
+#include "../ds/packed.h"
+#include "../utils/io.h"
 
 struct Watch {
   size_t cls_size{0};
@@ -50,7 +50,7 @@ inline std::ostream& operator<<(std::ostream& os, const Watch& w) {
 
 class OneWatch {
  public:
-  OneWatch(const MaxHS::Packed_vecs<Minisat::Lit> pv) {
+  OneWatch(const MaxHS::Packed_vecs<Minisat::Lit>& pv) {
     for (size_t i{0}; i < pv.size(); ++i) {
       if (!pv[i].empty()) {
         auto lt = pv[i][0];

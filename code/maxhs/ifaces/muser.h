@@ -33,19 +33,16 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef MUSER_H
 #define MUSER_H
 
-#include <ostream>
-#include <string>
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
-#include "glucose/utils/System.h"
+#include "../glucose/core/SolverTypes.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/core/SolverTypes.h"
-#include "minisat/utils/System.h"
+#include "../minisat/core/SolverTypes.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/core/bvars.h"
-#include "maxhs/ifaces/satsolver.h"
-#include "maxhs/utils/io.h"
+#include "../core/bvars.h"
+#include "../ifaces/satsolver.h"
 
 
 #ifdef GLUCOSE
@@ -87,8 +84,8 @@ class Muser {
     prevSolves = solves;
     prevSatSolves = satSolves;
   }
-  double elapTime() { return totalTime - timer; }
-  double solveTime() { return totalTime - prevTotalTime; }
+  [[nodiscard]] double elapTime() const { return totalTime - timer; }
+  [[nodiscard]] double solveTime() const { return totalTime - prevTotalTime; }
   double total_time() {
     if (stime >= 0) {
       totalTime += cpuTime() - stime;
@@ -96,11 +93,11 @@ class Muser {
     }
     return totalTime;
   }
-  int nSolvesSinceTimer() { return (int)solves - prevSolves; }
-  int nSolves() { return (int)solves; }
-  int nSucc_Solves() { return (int)succ_solves; }
-  int nSatSolvesSinceTimer() { return (int)satSolves - prevSatSolves; }
-  int nSatSolves() { return (int)satSolves; }
+  [[nodiscard]] int nSolvesSinceTimer() const { return (int)solves - prevSolves; }
+  [[nodiscard]] int nSolves() const { return (int)solves; }
+  [[nodiscard]] int nSucc_Solves() const { return (int)succ_solves; }
+  [[nodiscard]] int nSatSolvesSinceTimer() const { return (int)satSolves - prevSatSolves; }
+  [[nodiscard]] int nSatSolves() const { return (int)satSolves; }
 
  protected:
   SatSolver* satsolver;
@@ -114,7 +111,7 @@ class Muser {
 
   // computation routines
   bool mus_(vector<Lit>& conflict, int64_t propBudget);
-  vector<Lit> addAmoUnk(vector<Lit>& unknowns);
+  Lit addAmoUnk(vector<Lit>& unknowns);
   void addMoreCrits(vector<Lit>& assumptions, vector<Lit>& conflict, int64_t propBudget);
   bool preProcessConflict(vector<Lit>& conflict);
 };  // Class Muser

@@ -21,22 +21,25 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ***********/
 
-#include <stdlib.h>
+#include <cstdlib>
 #include <algorithm>
 #include <iostream>
 #include <iterator>
 #include <utility>
 
-#include "maxhs/core/sortnet.h"
-#include "maxhs/core/summanager.h"
-#include "maxhs/ifaces/muser.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../core/sortnet.h"
+#include "../core/summanager.h"
+
+#include <cfloat>
+
+#include "../ifaces/muser.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 #ifdef GLUCOSE
-#include "glucose/utils/System.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/utils/System.h"
+#include "../minisat/utils/System.h"
 #endif
 
 using std::map;
@@ -49,7 +52,7 @@ using MaxHS_Iface::SatSolver;
 constexpr int sums_DEBUG{0};
 
 SumManager::SumManager(Bvars& b, MaxSolver* maxhs, Muser* m, SatSolver* s)
-    : bvars{b}, maxsolver{maxhs}, muser{m}, satsolver{s} {}
+  : time_bound{DBL_MAX}, bvars{b}, maxsolver{maxhs}, muser{m}, satsolver{s} {}
 
 void SumManager::add_core(const vector<Lit>& cnst) {
   // requires that cnst only contain core bvars (true ===> soft clause is
@@ -62,17 +65,10 @@ void SumManager::add_core(const vector<Lit>& cnst) {
     // could select a random subset using std::sample (c++17)
     // but for now just grab the first k elements
     potential_cores.addVec(vector<Lit>(
-        cnst.begin(), cnst.begin() + params.abstract_max_core_size));
+      cnst.begin(), cnst.begin() + params.abstract_max_core_size));
   } else
     potential_cores.addVec(cnst);
 }
-
-void SumManager::start_timer(double timebound) {
-  time_bound = cpuTime() + timebound;
-}
-
-double SumManager::time_remaining() { return time_bound - cpuTime(); }
-bool SumManager::timeout() { return cpuTime() >= time_bound; }
 
 void SumManager::compute_abstraction(double timebound, bool full) {
   log(1, "c Abstraction: computing an abstraction with ",
@@ -80,10 +76,10 @@ void SumManager::compute_abstraction(double timebound, bool full) {
   start_timer(timebound);
   size_t n_edges{0};
   vector<Lit> core;
-  double ave_size = potential_cores.size()
-      ? static_cast<double>(potential_cores.total_size()) /
-          potential_cores.size()
-      : 0;
+  double ave_size = !potential_cores.empty()
+                      ? static_cast<double>(potential_cores.total_size()) /
+                        static_cast<double>(potential_cores.size())
+                      : 0;
   if (ave_size > params.abstract_max_ave_size) {
     log(1, "c Abstraction: cores too large\n");
     potential_cores.clear();
@@ -100,7 +96,7 @@ void SumManager::compute_abstraction(double timebound, bool full) {
       else if (bvars.isCore(l) || bvars.isDvar(l))
         core.push_back(l);
     }
-    if (core.size() == 0) {
+    if (core.empty()) {
       log(2, "c Abstraction: after processing empty core, orig size = ",
           cnst.size(), '\n');
       continue;
@@ -115,71 +111,29 @@ void SumManager::compute_abstraction(double timebound, bool full) {
   potential_cores.clear();
   log(1, "c Abstraction: added ", n_edges, " new edges.\n");
   abstract_cores(full);
-  maxsolver->updateLB(computeSumLB());
+  maxsolver->updateLB(WeightEstimate(computeSumLB()));
 }
 
-void SumManager::abstract_cores(bool full) {
-  vector<vector<Var>> clusters;
-  int iter{0};
-  bool last_iter{false};
-  int sums_built{};
-  bool do_final_exhaust{false};
-  int combine_type{};
-  constexpr int same_wt_type = 1;
-  constexpr int small_type = 2;
-
-  while (true) {
-    auto mod_increase = core_structure.extractCommunities(clusters);
-    if (mod_increase <= 0) {
-      if (full) {
-        do_final_exhaust = true;
-        combine_type = same_wt_type;
-      }
-      if (iter == 0 || computeTotSumVars() < 1024) {
-        do_final_exhaust = true;
-        combine_type = small_type;
-      }
-      if (combine_type == same_wt_type) {
-        log(1, "c Abstraction: combining same wt clusters\n");
-        combine_same_wt_clusters(clusters);
-        if (!clusters.empty()) last_iter = true;
-      }
-      if (combine_type == small_type && clusters.size() > 1) {
-        combine_small_clusters(clusters);
-        if (!clusters.empty()) last_iter = true;
-      }
-      if (!last_iter) break;
-    }
-    ++iter;
-    int n_sums{0};
-    log(1, "c Abstraction: Cluster Iter ", iter, ". ", clusters.size(),
-        " clusters (mod ", fix4_fmt(mod_increase), ")\n");
-    if (params.verbosity > 1) {
-      int n_vars_in_clusters{0};
-      for (auto& cluster : clusters) n_vars_in_clusters += cluster.size();
-      log(2, "c Abstraction: Nvars in cluster  = ", n_vars_in_clusters,
-          " nvars in graph = ", core_structure.get_n_vars(), '\n');
-    }
-    for (auto& cluster : clusters) {
-      log(2, "c Abstraction: processing cluster of size ", cluster.size(),
-          '\n');
-      if (cluster.size() < static_cast<size_t>(params.abstract_min_size))
-        continue;
-      SRef t = build_sum(cluster);
-      if (maxsolver->check_termination()) return;
-      if (t != NullSRef) {
-        ++sums_built;
-        ++n_sums;
-        log(2, "c Abstraction: ", n_sums, ". built sum ", t->getSize(),
-            " inputs, ", t->getOutTrue(), " true", '\n');
-        sums_list.push_back(t);
-        update_maps(t, sums_list.size() - 1);
-      }
-    }
-    if (last_iter) break;
+void SumManager::report_on_summations() {
+  if (!params.verbosity) return;
+  int n_tl{}, ntrue_tl{}, nexhausted{};
+  size_t sum_tl{};
+  for (auto& t : sums_list) {
+    if (!t->isTopLevel()) continue;
+    n_tl++;
+    sum_tl += t->getSize();
+    ntrue_tl += t->getOutTrue();
+    if (t->isExhausted()) ++nexhausted;
   }
-  if (do_final_exhaust) { exhaust_top_level(); }
-  report_on_summations();
+  log(1, "c Abstraction: ", n_tl, " summations over ", sum_tl,
+      " soft clauses with ", ntrue_tl, " true outputs, and ", nexhausted,
+      " exhausted. Summation lower bound wt = ", computeSumLB(), '\n');
+}
+void SumManager::unset_all_exhaust_flags() {
+  for (auto& t : sums_list) {
+    if (!t->isTopLevel()) continue;
+    if (t->isExhausted()) t->unsetExhausted();
+  }
 }
 
 bool SumManager::all_summations_exhausted() const {
@@ -212,42 +166,143 @@ void SumManager::exhaust_top_level() {
       " low level exhausts attempted.\n");
 }
 
-vector<SRef> SumManager::get_subSums(SRef t) {
-  // return sequence of un-exhausted subsummations of t.
-  // ordered by bottom level first.
-  vector<SRef> result;
-  if (!t->isExhausted()) result.push_back(t);
-  size_t i{0};
-  while (i < result.size()) {
-    auto tr = result[i++];
-    if (tr->leftS != NullSRef && !tr->leftS->isExhausted())
-      result.push_back(tr->leftS);
-    if (tr->rightS != NullSRef && !tr->rightS->isExhausted())
-      result.push_back(tr->rightS);
+/*TEST*/
+void SumManager::test() {
+  auto vars{bvars.getvars()};
+  SRef t = build_sum(vars);
+  if (t != NullSRef) {
+    sums_list.push_back(t);
+    update_maps(t, sums_list.size() - 1);
+    const vector<Lit>& iLits = t->getInputs();
+    const vector<Lit>& oLits = t->getOutputs();
+    for (auto l : iLits)
+      if (!bvars.isCore(l)) {
+        cout << "ERROR input to final sum is not a core\n";
+        exit(1);
+      }
+    for (auto l : oLits)
+      if (!isSoutput(l)) {
+        cout << "ERROR output to final sum is not SOut\n";
+        exit(1);
+      }
   }
-  return result;
 }
 
-void SumManager::unset_all_exhaust_flags() {
-  for (auto& t : sums_list) {
-    if (!t->isTopLevel()) continue;
-    if (t->isExhausted()) t->unsetExhausted();
-  }
+void SumManager::start_timer(double timebound) {
+  time_bound = cpuTime() + timebound;
 }
 
-void SumManager::report_on_summations() {
-  if (!params.verbosity) return;
-  int n_tl{}, sum_tl{}, ntrue_tl{}, nexhausted{};
-  for (auto& t : sums_list) {
-    if (!t->isTopLevel()) continue;
-    n_tl++;
-    sum_tl += t->getSize();
-    ntrue_tl += t->getOutTrue();
-    if (t->isExhausted()) ++nexhausted;
+bool SumManager::timeout() const { return cpuTime() >= time_bound; }
+
+double SumManager::time_remaining() const { return time_bound - cpuTime(); }
+
+void SumManager::abstract_cores(bool full) {
+  vector<vector<Var>> clusters;
+  int iter{0};
+  bool last_iter{false};
+  bool do_final_exhaust{false};
+  int combine_type{};
+  constexpr int same_wt_type = 1;
+  constexpr int small_type = 2;
+
+  while (true) {
+    auto mod_increase = core_structure.extractCommunities(clusters);
+    if (mod_increase <= 0) {
+      if (full) {
+        do_final_exhaust = true;
+        combine_type = same_wt_type;
+      }
+      if (iter == 0 || computeTotSumVars() < 1024) {
+        do_final_exhaust = true;
+        combine_type = small_type;
+      }
+      if (combine_type == same_wt_type) {
+        log(1, "c Abstraction: combining same wt clusters\n");
+        combine_same_wt_clusters(clusters);
+        if (!clusters.empty()) last_iter = true;
+      }
+      if (combine_type == small_type && clusters.size() > 1) {
+        combine_small_clusters(clusters);
+        if (!clusters.empty()) last_iter = true;
+      }
+      if (!last_iter) break;
+    }
+    ++iter;
+    int n_sums{0};
+    log(1, "c Abstraction: Cluster Iter ", iter, ". ", clusters.size(),
+        " clusters (mod ", fix4_fmt(mod_increase), ")\n");
+    if (params.verbosity > 1) {
+      size_t n_vars_in_clusters{0};
+      for (auto& cluster : clusters) n_vars_in_clusters += cluster.size();
+      log(2, "c Abstraction: Nvars in cluster  = ", n_vars_in_clusters,
+          " nvars in graph = ", core_structure.get_n_vars(), '\n');
+    }
+    for (auto& cluster : clusters) {
+      log(2, "c Abstraction: processing cluster of size ", cluster.size(),
+          '\n');
+      if (cluster.size() < static_cast<size_t>(params.abstract_min_size))
+        continue;
+      SRef t = build_sum(cluster);
+      if (maxsolver->check_termination()) return;
+      if (t != NullSRef) {
+        ++n_sums;
+        log(2, "c Abstraction: ", n_sums, ". built sum ", t->getSize(),
+            " inputs, ", t->getOutTrue(), " true", '\n');
+        sums_list.push_back(t);
+        update_maps(t, sums_list.size() - 1);
+      }
+    }
+    if (last_iter) break;
   }
-  log(1, "c Abstraction: ", n_tl, " summations over ", sum_tl,
-      " soft clauses with ", ntrue_tl, " true outputs, and ", nexhausted,
-      " exhausted. Summation lower bound wt = ", computeSumLB(), '\n');
+  if (do_final_exhaust) { exhaust_top_level(); }
+  report_on_summations();
+}
+
+SRef SumManager::build_sum(const vector<Var>& cluster) {
+  // cout << "TEST: build_sum called with cluster size " <<
+  // cluster.size()
+  //     << "\n";
+  // every var in cluster should be a bvar
+  assert(std::find_if(cluster.begin(), cluster.end(), [&](Var v) {
+    return !bvars.isBvar(v);
+    }) == cluster.end());
+  vector<Lit> inputs;  // convert variable cluster to core literals.
+  for (auto v : cluster) inputs.push_back(bvars.coreLit(v));
+  // every lit should have the same weight.
+  assert(allSameWt(inputs));
+  inputs.erase(std::remove_if(inputs.begin(), inputs.end(),
+                              [&](Lit l) {
+                                return (satsolver->fixedValue(l) != l_Undef);
+                              }),
+               inputs.end());
+  if (inputs.size() <= 1) { return NullSRef; }
+  return build_sum_1(inputs);
+}
+
+void SumManager::combine_same_wt_clusters(vector<vector<Var>>& clusters) {
+  vector<Var> combine;
+  vector<vector<Var>> all_combines;
+  for (auto i = clusters.begin(); i != clusters.end(); ++i) {
+    if (i->empty()) continue;
+    bool keep = false;
+    combine.push_back(i->front());
+    for (auto j = i + 1; j != clusters.end(); j++) {
+      if (!j->empty() && isSameWt((*i)[0], (*j)[0])) {
+        for (auto& v : *j) i->push_back(v);
+        j->clear();
+        keep = true;
+      }
+    }
+    if (!keep)
+      i->clear();
+    else
+      all_combines.push_back(std::move(combine));
+    combine.clear();
+  }
+  clusters.erase(std::remove_if(clusters.begin(), clusters.end(),
+                                [&](vector<Var>& c) { return c.empty(); }),
+                 clusters.end());
+  if (!all_combines.empty()) core_structure.combine_nodes(all_combines);
 }
 
 void SumManager::combine_small_clusters(vector<vector<Var>>& clusters) {
@@ -297,96 +352,12 @@ void SumManager::combine_small_clusters(vector<vector<Var>>& clusters) {
   if (!all_combines.empty()) core_structure.combine_nodes(all_combines);
 }
 
-void SumManager::combine_same_wt_clusters(vector<vector<Var>>& clusters) {
-  vector<Var> combine;
-  vector<vector<Var>> all_combines;
-  for (auto i = clusters.begin(); i != clusters.end(); ++i) {
-    if (i->empty()) continue;
-    bool keep = false;
-    combine.push_back(i->front());
-    for (auto j = i + 1; j != clusters.end(); j++) {
-      if (!j->empty() && isSameWt((*i)[0], (*j)[0])) {
-        for (auto& v : *j) i->push_back(v);
-        j->clear();
-        keep = true;
-      }
-    }
-    if (!keep)
-      i->clear();
-    else
-      all_combines.push_back(std::move(combine));
-    combine.clear();
-  }
-  clusters.erase(std::remove_if(clusters.begin(), clusters.end(),
-                                [&](vector<Var>& c) { return c.empty(); }),
-                 clusters.end());
-  if (!all_combines.empty()) core_structure.combine_nodes(all_combines);
-}
-
-SRef SumManager::build_sum(const vector<Var>& cluster) {
-  // cout << "TEST: build_sum called with cluster size " <<
-  // cluster.size()
-  //     << "\n";
-  // every var in cluster should be a bvar
-  assert(std::find_if(cluster.begin(), cluster.end(), [&](Var v) {
-           return !bvars.isBvar(v);
-         }) == cluster.end());
-  vector<Lit> inputs;  // convert variable cluster to core literals.
-  for (auto v : cluster) inputs.push_back(bvars.coreLit(v));
-  // every lit should have the same weight.
-  assert(allSameWt(inputs));
-  inputs.erase(std::remove_if(inputs.begin(), inputs.end(),
-                              [&](Lit l) {
-                                return (satsolver->fixedValue(l) != l_Undef);
-                              }),
-               inputs.end());
-  if (inputs.size() <= 1) { return NullSRef; }
-  return build_sum_1(inputs);
-}
-
-lbool SumManager::sat_solve_update_assumps(vector<Lit>& assumps,
-                                           vector<Lit>& conflict) {
-  // sat solve and remove conflict (if found from assumptions)
-  conflict.clear();
-  if (timeout()) return l_Undef;
-  lbool sat_result;
-  if (params.cpu_per_exhaust < 0)
-    sat_result = satsolver->solve(assumps, conflict);
-  else if (params.cpu_per_exhaust > 0)
-    sat_result =
-        satsolver->solveBudget(assumps, conflict, params.cpu_per_exhaust);
-  else
-    sat_result = l_Undef;
-
-  if (sat_result == l_False) {
-    auto orig_size = conflict.size();
-    if (params.min_type == 1 && conflict.size() > 2) {
-      if (params.mus_cpu_lim > 0) {
-        muser->musBudget(conflict, params.mus_cpu_lim);
-      } else {
-        muser->mus(conflict);
-      }
-    }
-    if (conflict.size() <= 2 || conflict.size() < orig_size)
-      satsolver->addClause(conflict);
-    std::sort(conflict.begin(), conflict.end());
-    auto e = std::remove_if(assumps.begin(), assumps.end(), [&](Lit l) {
-      return (satsolver->fixedValue(l) != l_Undef ||
-              std::binary_search(conflict.begin(), conflict.end(), ~l));
-    });
-    assumps.erase(e, assumps.end());
-  } else if (sat_result == l_True) {
-    maxsolver->updateUB();
-  }
-  return sat_result;
-}
-
 SRef SumManager::build_sum_1(const vector<Lit>& inputs) {
   vector<Lit> assumps;
   vector<Lit> conflict;
   vector<SOut> inprocess_souts;  // contains all active sub-sums that
-                                 // remain to be joined into other
-                                 // sums.
+  // remain to be joined into other
+  // sums.
   for (auto l : inputs) {
     if (!isSinput(l))
       assumps.push_back(~l);
@@ -398,7 +369,7 @@ SRef SumManager::build_sum_1(const vector<Lit>& inputs) {
         auto l_tr_ntrue = l_tr->getOutTrue();
         if (static_cast<size_t>(l_tr_ntrue) < l_tr->getOutputs().size()) {
           auto l_out_lit = l_tr->getOutputs()[l_tr_ntrue];
-          inprocess_souts.push_back({l_out_lit, l_tr});
+          inprocess_souts.emplace_back(l_out_lit, l_tr);
           assumps.push_back(~l_out_lit);
         }
       }
@@ -490,26 +461,57 @@ SOut SumManager::sum_from_conflict(const vector<Lit>& conflict,
   return join_and_exhaust_sum(conf_souts);
 }
 
-/*TEST*/
-void SumManager::test() {
-  auto vars{bvars.getvars()};
-  SRef t = build_sum(vars);
-  if (t != NullSRef) {
-    sums_list.push_back(t);
-    update_maps(t, sums_list.size() - 1);
-    const vector<Lit>& iLits = t->getInputs();
-    const vector<Lit>& oLits = t->getOutputs();
-    for (auto l : iLits)
-      if (!bvars.isCore(l)) {
-        cout << "ERROR input to final sum is not a core\n";
-        exit(1);
-      }
-    for (auto l : oLits)
-      if (!isSoutput(l)) {
-        cout << "ERROR output to final sum is not SOut\n";
-        exit(1);
-      }
+vector<SRef> SumManager::get_subSums(SRef t) {
+  // return sequence of un-exhausted subsummations of t.
+  // ordered by bottom level first.
+  vector<SRef> result;
+  if (!t->isExhausted()) result.push_back(t);
+  size_t i{0};
+  while (i < result.size()) {
+    auto tr = result[i++];
+    if (tr->leftS != NullSRef && !tr->leftS->isExhausted())
+      result.push_back(tr->leftS);
+    if (tr->rightS != NullSRef && !tr->rightS->isExhausted())
+      result.push_back(tr->rightS);
   }
+  return result;
+}
+
+lbool SumManager::sat_solve_update_assumps(vector<Lit>& assumps,
+                                           vector<Lit>& conflict) {
+  // sat solve and remove conflict (if found from assumptions)
+  conflict.clear();
+  if (timeout()) return l_Undef;
+  lbool sat_result;
+  if (params.cpu_per_exhaust < 0)
+    sat_result = satsolver->solve(assumps, conflict);
+  else if (params.cpu_per_exhaust > 0)
+    sat_result =
+        satsolver->solveBudget(assumps, conflict, params.cpu_per_exhaust);
+  else
+    sat_result = l_Undef;
+
+  if (sat_result == l_False) {
+    auto orig_size = conflict.size();
+    if (params.min_type == 1 && conflict.size() > 2) {
+      if (params.mus_cpu_lim > 0) {
+        muser->musBudget(conflict, params.mus_cpu_lim);
+      } else {
+        muser->mus(conflict);
+      }
+    }
+    if (conflict.size() <= 2 || conflict.size() < orig_size)
+      satsolver->addClause(conflict);
+    std::sort(conflict.begin(), conflict.end());
+    auto e = std::remove_if(assumps.begin(), assumps.end(), [&](Lit l) {
+      return (satsolver->fixedValue(l) != l_Undef ||
+              std::binary_search(conflict.begin(), conflict.end(), ~l));
+    });
+    assumps.erase(e, assumps.end());
+  } else if (sat_result == l_True) {
+    maxsolver->updateUB();
+  }
+  return sat_result;
 }
 /*TEST*/
 
@@ -519,7 +521,7 @@ SOut SumManager::make_and_exhaust_base_sum(const vector<Lit>& conf_orig_lits) {
   // have its first output set to true.
   assert(!conf_orig_lits.empty());
   assert(allSameWt(conf_orig_lits));
-  Weight wt{get_weight_of_lit(conf_orig_lits[0])};
+  uint64_t wt{get_weight_of_lit(conf_orig_lits[0])};
   auto t0 = SortNet::makeSortNet(*this, conf_orig_lits, wt);
   int lb = exhaustSum(t0, params.cpu_per_exhaust);
   if (lb >= static_cast<int>(t0->getSize()))
@@ -532,13 +534,13 @@ SOut SumManager::join_and_exhaust_sum(vector<SOut>& conf_souts) {
   // join these sums into one sum.
   if (conf_souts.empty()) return SOut{};
   SRef t0{NullSRef};
-  for (size_t i = 0; i < conf_souts.size(); i++) {
+  for (auto & conf_sout : conf_souts) {
     size_t lb{0};
     if (t0 == NullSRef) {
-      t0 = conf_souts[i].sr;
+      t0 = conf_sout.sr;
       lb = exhaustSum(t0, params.cpu_per_exhaust);
     } else {
-      t0 = SortNet::makeSortNet(*this, t0, conf_souts[i].sr);
+      t0 = SortNet::makeSortNet(*this, t0, conf_sout.sr);
       lb = exhaustSum(t0, params.cpu_per_exhaust);
       if (maxsolver->check_termination()) return SOut{};
     }
@@ -592,7 +594,7 @@ int SumManager::exhaustSum(SRef sum, double timelimit) {
   return lb;
 }
 
-void SumManager::addClausesToSolvers(const vector<vector<Lit>> cnf) {
+void SumManager::addClausesToSolvers(const vector<vector<Lit>>& cnf) {
   for (const auto& clause : cnf) { satsolver->addClause(clause); }
 }
 
@@ -609,10 +611,10 @@ void SumManager::update_maps(SRef t, size_t tidx) {
     if (input_var_to_sref[toInt(var(l))] != -1)
       input_var_to_sref[toInt(var(l))]->unsetTopLevel();
     input_var_to_sref[toInt(var(l))] = t;
-    input_var_to_sidx[toInt(var(l))] = tidx;
+    input_var_to_sidx[toInt(var(l))] = static_cast<int>(tidx);
   }
 
-  for (size_t j = 0; j < oLits.size(); j++) {
+  for (int j = 0; j < static_cast<int>(oLits.size()); j++) {
     Lit o = oLits[j];
     output_var_to_sref[toInt(var(o))] = t;
     output_var_to_sout_index[toInt(var(o))] = j;
@@ -689,8 +691,8 @@ void SumManager::setValuedOuts(SRef t) {
   assert(checkOutputs(t));
 }
 
-Weight SumManager::computeSumLB() {
-  Weight w{};
+uint64_t SumManager::computeSumLB() {
+  uint64_t w{};
   for (auto t : sums_list)
     if (t->isTopLevel()) w += t->getOutTrue() * t->getWeight();
   return w;
@@ -699,7 +701,7 @@ Weight SumManager::computeSumLB() {
 int SumManager::computeTotSumVars() {
   int szsum{};
   for (auto& t : sums_list)
-    if (t->isTopLevel()) szsum += t->getSize();
+    if (t->isTopLevel()) szsum += static_cast<int>(t->getSize());
   return szsum;
 }
 
@@ -711,7 +713,7 @@ bool SumManager::allSumsExhausted() {
 
 vector<int> SumManager::get_top_level_sidxes() const {
   vector<int> sidxs;
-  for (size_t i = 0; i < sums_list.size(); ++i)
+  for (int i = 0; i < static_cast<int>(sums_list.size()); ++i)
     if (sums_list[i]->isTopLevel()) sidxs.push_back(i);
   return sidxs;
 }

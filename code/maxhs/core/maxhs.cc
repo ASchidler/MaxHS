@@ -28,15 +28,15 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <string>
 
 #ifdef GLUCOSE
-#include "glucose/utils/System.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/utils/System.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/core/maxsolver.h"
-#include "maxhs/core/wcnf.h"
-#include "maxhs/utils/options.h"
-#include "maxhs/utils/params.h"
+#include "../core/maxsolver.h"
+#include "../core/wcnf.h"
+#include "../utils/options.h"
+#include "../utils/params.h"
 
 using std::cout;
 using std::string;
@@ -52,6 +52,7 @@ static MaxSolver* thesolver{};
 static void SIGINT_exit(int signum) {
   if (thesolver) {
     thesolver->printStatsAndExit(signum, 1);
+    thesolver = nullptr;
   } else {
     fflush(stdout);
     fflush(stderr);
@@ -73,9 +74,9 @@ constexpr int update{0};
 int main(int argc, char** argv) {
   if (!params.sverbosity && !params.optimizer_output) {
     std::ios::sync_with_stdio(false);
-    std::cin.tie(0);
-    std::cout.tie(0);
-    std::cerr.tie(0);
+    std::cin.tie(nullptr);
+    std::cout.tie(nullptr);
+    std::cerr.tie(nullptr);
   }
   std::cout << std::setprecision(0);
   if (params.flush_io) std::cout << std::unitbuf;
@@ -105,22 +106,22 @@ int main(int argc, char** argv) {
   if (!Options::parse_options(argc, argv)) return 1;
   if (argc > 2) {
     cout << "Error. Found extra arguments on command line. Expected only "
-            "filename after options\n";
+            "filename after options"<<std::endl;
   }
   params.readOptions();
-  cout << "c MaxHS " << majorVer << "." << minorVer << "." << update << "\n";
+  cout << "c MaxHS " << majorVer << "." << minorVer << "." << update << std::endl;
   if (opt_version) { return (0); }
   cout << "c Instance: ";
   if (argc == 2)
-    cout << argv[1] << "\n";
+    cout << argv[1] << std::endl;
   else
-    cout << string{opt_filename} << "\n";
+    cout << string{opt_filename} << std::endl;
 
   if (params.printOptions) {
-    cout << "c ============================================\n";
+    cout << "c ============================================"<<std::endl;
     Options::print_option_settings(cout, "c ");
-    cout << "c ============================================\n";
-    cout << "c\n";
+    cout << "c ============================================"<<std::endl;
+    cout << "c"<<std::endl;
   }
 
   signal(SIGINT, SIGINT_exit);
@@ -136,7 +137,7 @@ int main(int argc, char** argv) {
       rl.rlim_cur = opt_cpu_lim;
       if (setrlimit(RLIMIT_CPU, &rl) == -1)
         cout << "c WARNING! Could not set resource limit: "
-                "CPU-time.\n";
+                "CPU-time."<<std::endl;
     }
   }
 
@@ -148,7 +149,7 @@ int main(int argc, char** argv) {
       rl.rlim_cur = new_mem_lim;
       if (setrlimit(RLIMIT_AS, &rl) == -1)
         cout << "c WARNING! Could not set resource limit: "
-                "Virtual memory.\n";
+                "Virtual memory."<<std::endl;
     }
   }
 
@@ -170,9 +171,13 @@ int main(int argc, char** argv) {
     theFormula.printFormula();*/
 
     MaxHS::MaxSolver S(&theFormula);
+    // ReSharper disable once CppDFALocalValueEscapesFunction
     thesolver = &S;
+
     S.solve();
-    S.printStatsAndExit(-1, 0);
+    if (thesolver)
+      S.printStatsAndExit(-1, 0);
+    thesolver = nullptr;
   } catch (const std::bad_alloc&) {
     cout << "c Memory Exceeded\n" << std::flush;
     thesolver->printStatsAndExit(100, 1);

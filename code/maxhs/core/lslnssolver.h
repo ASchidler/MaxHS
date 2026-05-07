@@ -28,14 +28,13 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <vector>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
+#include "../glucose/core/SolverTypes.h"
 namespace Minisat = Glucose;
 #else
-#include "minisat/core/SolverTypes.h"
+#include "../minisat/core/SolverTypes.h"
 #endif
 
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/core/wcnf.h"
+#include "../core/wcnf.h"
 
 using Minisat::lbool;
 
@@ -52,11 +51,10 @@ class LSLNS_solver {
  protected:
   Wcnf*              theWcnf;
   std::vector<lbool> best_model{};
-  Weight             wt_best_soln{};
+  uint64_t             wt_best_soln{};
   bool               unsat{false};
   bool               get_initial_feasible_model();
   void               local_search();
-  void               large_neighbourhood_search();
   uint64_t           total_flips{};
   uint64_t           total_epochs{};
   uint64_t           total_local_searches{};

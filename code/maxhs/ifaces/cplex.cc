@@ -30,14 +30,14 @@
 #include <utility>
 
 #ifdef GLUCOSE
-#include "glucose/utils/System.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/utils/System.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/ifaces/cplex.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../ifaces/cplex.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 //#include <stdexcept>
 
@@ -58,44 +58,44 @@ bool Cplex::init_env() {
   cout << "c Using IBM CPLEX version " << CPXXversion(env)
        << " under IBM's Academic Initiative licencing program\n";
   if (params.optimizer_output &&
-      (status = CPXXsetintparam(env, CPX_PARAM_SCRIND, CPX_ON)))
+      ((status = CPXXsetintparam(env, CPX_PARAM_SCRIND, CPX_ON))))
     cout << "c WARNING. failure to turn on CPLEX screen indicator, error "
          << status << "\n";
-  if (status = CPXXsetdblparam(env, CPX_PARAM_EPAGAP, absGap))
+  if ((status = CPXXsetdblparam(env, CPX_PARAM_EPAGAP, absGap)))
     processError(status, false, "Could not set CPLEX absolute gap");
-  if (status = CPXXsetdblparam(env, CPX_PARAM_EPGAP, 0.0))
+  if ((status = CPXXsetdblparam(env, CPX_PARAM_EPGAP, 0.0)))
     processError(status, false, "Could not set CPLEX relative gap");
-  if (status = CPXXsetintparam(env, CPX_PARAM_CLOCKTYPE, 1))
+  if ((status = CPXXsetintparam(env, CPX_PARAM_CLOCKTYPE, 1)))
     processError(status, false, "Could not set CPLEX CLOCKTYPE");
-  if (status = CPXXsetintparam(env, CPX_PARAM_THREADS, params.optimizer_threads))
+  if ((status = CPXXsetintparam(env, CPX_PARAM_THREADS, params.optimizer_threads)))
     processError(status, false, "Could not set CPLEX global threads");
-  if (status = CPXXsetintparam(env, CPX_PARAM_DATACHECK, params.optimizer_data_chk))
+  if ((status = CPXXsetintparam(env, CPX_PARAM_DATACHECK, params.optimizer_data_chk)))
     processError(status, false, "Could not set CPLEX Data Check");
-  if (status = CPXXsetintparam(env, CPX_PARAM_MIPEMPHASIS,
-                               CPX_MIPEMPHASIS_OPTIMALITY))
+  if ((status = CPXXsetintparam(env, CPX_PARAM_MIPEMPHASIS,
+                                CPX_MIPEMPHASIS_OPTIMALITY)))
     processError(status, false, "Could not set CPLEX Optimality Emphasis");
-  if (status =
-          CPXXsetintparam(env, CPX_PARAM_POPULATELIM, params.optimizer_pop_nsoln))
+  if ((status =
+       CPXXsetintparam(env, CPX_PARAM_POPULATELIM, params.optimizer_pop_nsoln)))
     processError(status, false, "Could not set CPLEX Population limit");
-  if (status = CPXXsetintparam(env, CPX_PARAM_SOLNPOOLCAPACITY,
-                               params.optimizer_pop_nsoln))
+  if ((status = CPXXsetintparam(env, CPX_PARAM_SOLNPOOLCAPACITY,
+                                params.optimizer_pop_nsoln)))
     processError(status, false, "Could not set CPLEX Solution Pool limit");
-  if (status = CPXXsetintparam(env, CPX_PARAM_SOLNPOOLINTENSITY, 2))
+  if ((status = CPXXsetintparam(env, CPX_PARAM_SOLNPOOLINTENSITY, 2)))
     processError(status, false, "Could not set CPLEX Solution Pool limit");
   if (params.optimizer_tune) {
     cout << "c Using cplex tune parameters\n";
-    if (status = CPXXsetintparam(env, CPX_PARAM_MIPEMPHASIS,
-                                 CPX_MIPEMPHASIS_BALANCED))
+    if ((status = CPXXsetintparam(env, CPX_PARAM_MIPEMPHASIS,
+                                  CPX_MIPEMPHASIS_BALANCED)))
       processError(status, false, "Could not set CPLEX Optimality Emphasis");
-    if (status = CPXXsetintparam(env, CPX_PARAM_HEURFREQ, -1))
+    if ((status = CPXXsetintparam(env, CPX_PARAM_HEURFREQ, -1)))
       processError(status, false, "Could not set CPLEX heuristic frequency");
-    if (status = CPXXsetintparam(env, CPX_PARAM_MIRCUTS, 1))
+    if ((status = CPXXsetintparam(env, CPX_PARAM_MIRCUTS, 1)))
       processError(status, false, "Could not set CPLEX mir cuts");
-    if (status = CPXXsetintparam(env, CPX_PARAM_FLOWCOVERS, 1))
+    if ((status = CPXXsetintparam(env, CPX_PARAM_FLOWCOVERS, 1)))
       processError(status, false, "Could not set CPLEX mir cuts");
-    if (status = CPXXsetdblparam(env, CPX_PARAM_BTTOL, 0.75))
+    if ((status = CPXXsetdblparam(env, CPX_PARAM_BTTOL, 0.75)))
       processError(status, false, "Could not set CPLEX backtrack tolerance");
-    if (status = CPXXsetdblparam(env, CPX_PARAM_SOLNPOOLGAP, 0.0))
+    if ((status = CPXXsetdblparam(env, CPX_PARAM_SOLNPOOLGAP, 0.0)))
       processError(status, false, "Could not set CPLEX pool relative gap");
   }
   return true;
@@ -113,21 +113,21 @@ Cplex::Cplex(Bvars& b, SumManager* s, vector<lbool>& ubmodelsofts,
   if (integerWts) absGap = 0.75;
   if (!env) init_env();
   int status;
-  if (!(mip = CPXXcreateprob(env, &status, "cplex_prob")))
-    processError(status, true, "Could not create CPLEX MIP problem");
+  if (!((mip = CPXXcreateprob(env, &status, "cplex_prob"))))
+    Cplex::processError(status, true, "Could not create CPLEX MIP problem");
   if (solver_type == Optimizer_solver_type::with_lp &&
-      !(linp = CPXXcreateprob(env, &status, "lp_cplex_prob")))
-    processError(status, true, "Could not create CPLEX LP problem");
-  if (status = CPXXchgprobtype(env, mip, CPXPROB_MILP))
-    processError(status, false, "Could not change CPLEX MIP problem to MIP");
+      !((linp = CPXXcreateprob(env, &status, "lp_cplex_prob"))))
+    Cplex::processError(status, true, "Could not create CPLEX LP problem");
+  if ((status = CPXXchgprobtype(env, mip, CPXPROB_MILP)))
+    Cplex::processError(status, false, "Could not change CPLEX MIP problem to MIP");
 }
 
 Cplex::~Cplex() {
   int status;
-  if (mip && (status = CPXXfreeprob(env, &mip)))
-    processError(status, false, "Could not free the cplex mip model");
-  if (linp && (status = CPXXfreeprob(env, &linp)))
-    processError(status, false, "Could not free the trial cplex mip model");
+  if (mip && ((status = CPXXfreeprob(env, &mip))))
+    Cplex::processError(status, false, "Could not free the cplex mip model");
+  if (linp && ((status = CPXXfreeprob(env, &linp))))
+    Cplex::processError(status, false, "Could not free the trial cplex mip model");
 }
 
 void Cplex::processError(int status, bool terminal, const char* msg) {
@@ -162,7 +162,7 @@ void Cplex::addNewVar(Var ex) {
   char type{'B'};
   double intPart;
   double varWt;
-  varWt = bvars.isBvar(ex) ? bvars.wt(ex) : 0;
+  varWt = bvars.isBvar(ex) ? static_cast<double>(bvars.wt(ex)) : 0.0;
 
   if (modf(varWt, &intPart) >
       0) {  // reset abs gap to zero if dealing with non-int weights
@@ -172,14 +172,14 @@ void Cplex::addNewVar(Var ex) {
   }
 
   int status{};
-  if (status = CPXXnewcols(env, mip, 1, &varWt, &lb, &ub, &type, nullptr)) {
+  if ((status = CPXXnewcols(env, mip, 1, &varWt, &lb, &ub, &type, nullptr))) {
     processError(status, false, "Could not create new CPLEX variable");
     cout << "c WARNING. var = " << ex << " wt = " << wt_fmt(varWt) << "\n";
   }
 
   if (linp &&
-      (status =
-           CPXXnewcols(env, linp, 1, &varWt, &lb, &ub, nullptr, nullptr))) {
+      ((status =
+        CPXXnewcols(env, linp, 1, &varWt, &lb, &ub, nullptr, nullptr)))) {
     processError(status, false,
                  "Could not create new CPLEX variable in trial mip");
     cout << "c WARNING. var = " << ex << " wt = " << wt_fmt(varWt) << "\n";
@@ -312,20 +312,19 @@ void Cplex::add_processed_clause(const vector<Lit>& theCon) {
   rhs = 1.0 - numNeg;
   // cout << "rhs: " << rhs << ", numNeg: " << numNeg << "\n";
   int status{};
-  if (status =
-          CPXXaddrows(env, mip, 0, 1, cplex_vars.size(), &rhs, &sense, &beg,
-                      cplex_vars.data(), cplex_coeff.data(), nullptr, nullptr))
+  if ((status =
+       CPXXaddrows(env, mip, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense, &beg,
+                   cplex_vars.data(), cplex_coeff.data(), nullptr, nullptr)))
     processError(
         status, false,
         "add_processed_clause could not create CPLEX clausal constraint");
   if (linp &&
-      (status = CPXXaddrows(env, linp, 0, 1, cplex_vars.size(), &rhs, &sense,
-                            &beg, cplex_vars.data(), cplex_coeff.data(),
-                            nullptr, nullptr)))
+      ((status = CPXXaddrows(env, linp, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                             &beg, cplex_vars.data(), cplex_coeff.data(),
+                             nullptr, nullptr))))
     processError(
         status, false,
         "add_processed_clause could not create trial CPLEX clausal constraint");
-  return;
 }
 
 void Cplex::add_sum_unit(Lit sout) {
@@ -418,23 +417,23 @@ void Cplex::add_sum_output_constraint(Lit sout) {
   if (getExUnits(sout) == l_True && nt < sout_coeff) {
     sense = 'G';
     rhs = sout_coeff - nt;
-    if (cplex_vars.size() < rhs) {
+    if (static_cast<double>(cplex_vars.size()) < rhs) {
       cout << "c ERROR in add_sout_constraint. Can't have " << rhs
            << " tins true since " << nf << " out of " << tmax
            << " are already false\n";
       return;
     }
     int status{};
-    if (status = CPXXaddrows(env, mip, 0, 1, cplex_vars.size(), &rhs, &sense,
-                             &beg, cplex_vars.data(), cplex_coeff.data(),
-                             nullptr, nullptr)) {
+    if ((status = CPXXaddrows(env, mip, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                              &beg, cplex_vars.data(), cplex_coeff.data(),
+                              nullptr, nullptr))) {
       processError(status, false,
                    "add_sout_constraint could not create CPLEX (A) constraint");
     }
     if (linp &&
-        (status = CPXXaddrows(env, linp, 0, 1, cplex_vars.size(), &rhs, &sense,
-                              &beg, cplex_vars.data(), cplex_coeff.data(),
-                              nullptr, nullptr)))
+        ((status = CPXXaddrows(env, linp, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                               &beg, cplex_vars.data(), cplex_coeff.data(),
+                               nullptr, nullptr))))
       processError(status, false,
                    "add_sout_constraint could not create trial CPLEX (A) "
                    "constraint");
@@ -444,21 +443,20 @@ void Cplex::add_sum_output_constraint(Lit sout) {
     rhs = sout_coeff - nt - 1;  //'L' is <= not <
     sense = 'L';
     int status{};
-    if (status = CPXXaddrows(env, mip, 0, 1, cplex_vars.size(), &rhs, &sense,
-                             &beg, cplex_vars.data(), cplex_coeff.data(),
-                             nullptr, nullptr)) {
+    if ((status = CPXXaddrows(env, mip, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                              &beg, cplex_vars.data(), cplex_coeff.data(),
+                              nullptr, nullptr))) {
       processError(status, false,
                    "add_sout_constraint could not create CPLEX (B) constraint");
     }
     if (linp &&
-        (status = CPXXaddrows(env, linp, 0, 1, cplex_vars.size(), &rhs, &sense,
-                              &beg, cplex_vars.data(), cplex_coeff.data(),
-                              nullptr, nullptr)))
+        ((status = CPXXaddrows(env, linp, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                               &beg, cplex_vars.data(), cplex_coeff.data(),
+                               nullptr, nullptr))))
       processError(
           status, false,
           "add_sout_constraint could not create trial CPLEX (B) constraint");
   }
-  return;
 }
 
 void Cplex::add_sum_output_defn(Lit sout) {
@@ -539,16 +537,16 @@ void Cplex::add_sum_output_defn(Lit sout) {
       cout << sense << " " << rhs << "\n";*/
 
     int status{};
-    if (status = CPXXaddrows(env, mip, 0, 1, cplex_vars.size(), &rhs, &sense,
-                             &beg, cplex_vars.data(), cplex_coeff.data(),
-                             nullptr, nullptr)) {
+    if ((status = CPXXaddrows(env, mip, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                              &beg, cplex_vars.data(), cplex_coeff.data(),
+                              nullptr, nullptr))) {
       processError(status, false,
                    "add_sum_output_defn could not create CPLEX (A) constraint");
     }
     if (linp &&
-        (status = CPXXaddrows(env, linp, 0, 1, cplex_vars.size(), &rhs, &sense,
-                              &beg, cplex_vars.data(), cplex_coeff.data(),
-                              nullptr, nullptr)))
+        ((status = CPXXaddrows(env, linp, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                               &beg, cplex_vars.data(), cplex_coeff.data(),
+                               nullptr, nullptr))))
       processError(status, false,
                    "add_sum_output_defn could not create trial CPLEX (A) "
                    "constraint");
@@ -591,21 +589,20 @@ void Cplex::add_sum_output_defn(Lit sout) {
       cout << sense << " " << rhs << "\n";*/
 
     int status{};
-    if (status = CPXXaddrows(env, mip, 0, 1, cplex_vars.size(), &rhs, &sense,
-                             &beg, cplex_vars.data(), cplex_coeff.data(),
-                             nullptr, nullptr)) {
+    if ((status = CPXXaddrows(env, mip, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                              &beg, cplex_vars.data(), cplex_coeff.data(),
+                              nullptr, nullptr))) {
       processError(status, false,
                    "add_sum_output_defn could not create CPLEX (B) constraint");
     }
     if (linp &&
-        (status = CPXXaddrows(env, linp, 0, 1, cplex_vars.size(), &rhs, &sense,
-                              &beg, cplex_vars.data(), cplex_coeff.data(),
-                              nullptr, nullptr)))
+        ((status = CPXXaddrows(env, linp, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                               &beg, cplex_vars.data(), cplex_coeff.data(),
+                               nullptr, nullptr))))
       processError(
           status, false,
           "add_sum_output_defn could not create trial CPLEX (B) constraint");
   }
-  return;
 }
 
 bool Cplex::add_mutex_constraint(const SC_mx& mx) {
@@ -620,7 +617,7 @@ bool Cplex::add_mutex_constraint(const SC_mx& mx) {
   if (have_encoding_lit) mx_lits.push_back(~mx.encoding_lit());
 
   if (!mx.is_core())
-    for (size_t i = 0; i < mx_lits.size(); i++) mx_lits[i] = ~mx_lits[i];
+    for (auto & mx_lit : mx_lits) mx_lit = ~mx_lit;
 
   // mx_lits must sum to <= 1. simplify if any are one set others to zero
   // if any are zero remove from mx_lits.
@@ -645,12 +642,12 @@ bool Cplex::add_mutex_constraint(const SC_mx& mx) {
   }
   mx_lits.resize(cur_size);
 
-  if (mx_lits.size() == 0) return true;
+  if (mx_lits.empty()) return true;
 
   if (oneTrue) {  // force remaining to false
     vector<Lit> forced(1);
-    for (size_t i = 0; i < mx_lits.size(); i++) {
-      forced[0] = ~mx_lits[i];
+    for (auto mx_lit : mx_lits) {
+      forced[0] = ~mx_lit;
       add_clausal_constraint(forced);
     }
     return true;
@@ -679,14 +676,14 @@ bool Cplex::add_mutex_constraint(const SC_mx& mx) {
 
   rhs -= numNeg;
   int status{};
-  if (status =
-          CPXXaddrows(env, mip, 0, 1, cplex_vars.size(), &rhs, &sense, &beg,
-                      cplex_vars.data(), cplex_coeff.data(), nullptr, nullptr))
+  if ((status =
+       CPXXaddrows(env, mip, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense, &beg,
+                   cplex_vars.data(), cplex_coeff.data(), nullptr, nullptr)))
     processError(status, false, "Could not create CPLEX mutex constraint");
   if (linp &&
-      (status = CPXXaddrows(env, linp, 0, 1, cplex_vars.size(), &rhs, &sense,
-                            &beg, cplex_vars.data(), cplex_coeff.data(),
-                            nullptr, nullptr)))
+      ((status = CPXXaddrows(env, linp, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                             &beg, cplex_vars.data(), cplex_coeff.data(),
+                             nullptr, nullptr))))
     processError(status, false, "Could not create CPLEX mutex constraint");
   return true;
 }
@@ -695,7 +692,7 @@ bool Cplex::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
   if (!solver_valid) return false;
 
   // all of the soft clause lits must sum to k, if is_exact = 'e'
-  int sk = sc_lits.size() - k;
+  size_t sk = sc_lits.size() - k;
   cout << "sc_lits size: " << sc_lits.size() << " k: " << k << "\n";
   char exact = 'G';  // sc.is_exact();
   // sc_lits must sum to <= k. simplify if any are one set decrease k
@@ -717,7 +714,7 @@ bool Cplex::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
       }
       k--;  // decrease size of k
       // check for exact cases
-      if (k == 0 && (exact == 'E') || (exact == 'L')) { k_True = true; }
+      if ((k == 0 && (exact == 'E')) || (exact == 'L')) { k_True = true; }
     } else if (val == l_False) {
       sk--;
       if (sk == 0) { sk_False = true; }
@@ -728,7 +725,7 @@ bool Cplex::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
   }
   sc_lits.resize(cur_size);
 
-  if (sc_lits.size() == 0)
+  if (sc_lits.empty())
     return true;  // no sum constraints to be added all vars assigned true or
                   // false
   cout << "sclits.size: " << sc_lits.size() << "\n";
@@ -747,8 +744,8 @@ bool Cplex::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
   if (sk_False) {  // force remaining to true
     cout << "A| sk is True, force remaining to true\n";
     vector<Lit> forced(1);
-    for (size_t i = 0; i < sc_lits.size(); i++) {
-      forced[0] = sc_lits[i];
+    for (auto sc_lit : sc_lits) {
+      forced[0] = sc_lit;
       add_clausal_constraint(forced);
     }
     return true;
@@ -795,14 +792,14 @@ bool Cplex::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
   cout << "A| rhs: " << rhs << " numNeg: " << numNeg << " sense: " << sense
        << "\n";
   int status{};
-  if (status =
-          CPXXaddrows(env, mip, 0, 1, cplex_vars.size(), &rhs, &sense, &beg,
-                      cplex_vars.data(), cplex_coeff.data(), nullptr, nullptr))
+  if ((status =
+       CPXXaddrows(env, mip, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense, &beg,
+                   cplex_vars.data(), cplex_coeff.data(), nullptr, nullptr)))
     processError(status, false, "Could not create CPLEX summation constraint");
   if (linp &&
-      (status = CPXXaddrows(env, linp, 0, 1, cplex_vars.size(), &rhs, &sense,
-                            &beg, cplex_vars.data(), cplex_coeff.data(),
-                            nullptr, nullptr)))
+      ((status = CPXXaddrows(env, linp, 0, 1, static_cast<CPXNNZ>(cplex_vars.size()), &rhs, &sense,
+                             &beg, cplex_vars.data(), cplex_coeff.data(),
+                             nullptr, nullptr))))
     processError(status, false, "Could not create CPLEX summation constraint");
   return true;
 }
@@ -835,21 +832,21 @@ static int CPXPUBLIC stop_less_than_ub_callback(CPXCENVptr env, void* cbdata,
 
   CBInfo* info{static_cast<CBInfo*>(cbhandle)};
 
-  if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
-                                   CPX_CALLBACK_INFO_MIP_FEAS, &hasincumbent))
+  if ((status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
+                                    CPX_CALLBACK_INFO_MIP_FEAS, &hasincumbent)))
     info->optimizerObject->processError(
         status, false, "Could not get MIP_FEAS in CPLEX call back");
 
   if (hasincumbent) {
-    if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
-                                     CPX_CALLBACK_INFO_BEST_INTEGER, &objval))
+    if ((status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
+                                      CPX_CALLBACK_INFO_BEST_INTEGER, &objval)))
       info->optimizerObject->processError(
           status, false, "Could not get incumbent value in CPLEX call back");
 
     // info->LB should be a true lower bound on the cost of this model.
     //  if we found a solution within our tolerance, we can stop declaring this
     //  solution to be "optimal" (within tolerance).
-    if (fabs(objval - info->LB) <= info->absGap) {
+    if (fabs(info->LB.as_double() - objval) <= info->absGap) {
       // printf("c CPLEX Terminating early on found incumbent achieving
       // optimum\n");
       info->found_opt = true;
@@ -879,7 +876,7 @@ static int CPXPUBLIC stop_less_than_ub_callback(CPXCENVptr env, void* cbdata,
 
     if ((cplex_current_ticks - info->optimizer_start_ticks) >=
             params.optimizer_min_ticks &&
-        info->UB - objval > info->absGap) {
+        static_cast<long double>(info->UB) - objval > info->absGap) {
       cout << "c Cplex found better incumbent than UB (" << objval << " < "
            << info->UB << ")\n";
       info->found_better_soln = true;
@@ -902,27 +899,27 @@ static int CPXPUBLIC stop_less_than_equal_ub_callback(CPXCENVptr env,
 
   CBInfo* info{static_cast<CBInfo*>(cbhandle)};
 
-  if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
-                                   CPX_CALLBACK_INFO_MIP_FEAS, &hasincumbent))
+  if ((status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
+                                    CPX_CALLBACK_INFO_MIP_FEAS, &hasincumbent)))
     info->optimizerObject->processError(
         status, false, "Could not get MIP_FEAS in CPLEX call back");
 
   if (hasincumbent) {
-    if (status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
-                                     CPX_CALLBACK_INFO_BEST_INTEGER, &objval))
+    if ((status = CPXXgetcallbackinfo(env, cbdata, wherefrom,
+                                      CPX_CALLBACK_INFO_BEST_INTEGER, &objval)))
       info->optimizerObject->processError(
           status, false, "Could not get incumbent value in CPLEX call back");
 
     // info->LB should be a true lower bound on the cost of this model.
     //  if we found a solution within our tolerance, we can stop declaring this
     //  solution to be "optimal" (within tolerance).
-    if (fabs(objval - info->LB) <= info->absGap) {
+    if (fabs(info->LB.as_double() - objval) <= info->absGap) {
       // printf("c CPLEX Terminating early on found incumbent achieving
       // optimum\n");
       info->found_opt = true;
       return (1);
     }
-    if (info->UB - objval >= info->absGap) {
+    if (static_cast<long double>(info->UB) - objval >= info->absGap) {
       cout << "c Cplex found incumbent of equal or better value than UB ("
            << objval << " < " << info->UB << ")\n";
       info->found_better_soln = true;
@@ -933,8 +930,8 @@ static int CPXPUBLIC stop_less_than_equal_ub_callback(CPXCENVptr env,
 }
 }
 
-std::pair<Weight, Optimizer_soln_status> Cplex::solve_(
-    vector<Lit>& solution, double UB, double timeLimit,
+std::pair<WeightEstimate, Optimizer_soln_status> Cplex::solve_(
+    vector<Lit>& solution, uint64_t UB, double timeLimit,
     Optimizer_callback_type callback_type) {
   // return a setting of all bvariables and lower bound on cplex model
   // as function value.
@@ -947,7 +944,7 @@ std::pair<Weight, Optimizer_soln_status> Cplex::solve_(
   if (timeLimit < 1e+75)
     log(1, "c Cplex solve using timeout of ", timeLimit, '\n');
 
-  if (status = CPXXsetdblparam(env, CPX_PARAM_TILIM, timeLimit))
+  if ((status = CPXXsetdblparam(env, CPX_PARAM_TILIM, timeLimit)))
     processError(status, false, "Could not set CPLEX time limit");
 
   solution.clear();
@@ -957,20 +954,20 @@ std::pair<Weight, Optimizer_soln_status> Cplex::solve_(
   if (params.bestmodel_mipstart) useBestModelStart(mip);
 
   double optimizer_start_ticks{};
-  if (status = CPXXgettime(env, &optimizer_start_ticks))
+  if ((status = CPXXgettime(env, &optimizer_start_ticks)))
     processError(status, false,
                  "Failed to get the Cplex deterministic start time");
 
   CBInfo myloginfo{this, LB, UB, absGap, optimizer_start_ticks, false, false};
   if (callback_type != Optimizer_callback_type::no_callback) {
     if (callback_type == Optimizer_callback_type::stop_less_than_ub) {
-      if (status = CPXXsetinfocallbackfunc(env, stop_less_than_ub_callback,
-                                           &myloginfo))
+      if ((status = CPXXsetinfocallbackfunc(env, stop_less_than_ub_callback,
+                                            &myloginfo)))
         processError(status, false,
                      "Failed to set stop_less_than_ub callback function");
     } else if (callback_type == Optimizer_callback_type::stop_less_than_equal_ub) {
-      if (status = CPXXsetinfocallbackfunc(
-              env, stop_less_than_equal_ub_callback, &myloginfo))
+      if ((status = CPXXsetinfocallbackfunc(
+             env, stop_less_than_equal_ub_callback, &myloginfo)))
         processError(status, false,
                      "Failed to set stop_less_than_equal_ub callback function");
     }
@@ -981,7 +978,7 @@ std::pair<Weight, Optimizer_soln_status> Cplex::solve_(
   if (callback_type != Optimizer_callback_type::no_callback) {
     // Check Call backs.
     if (myloginfo.found_opt) {
-      log(1, "c callback found optimal: ", wt_fmt(LB), "\n");
+      log(1, "c callback found optimal: ", LB, "\n");
       return getSolution(solution, true);
     }
     if (myloginfo.found_better_soln) {
@@ -1001,7 +998,7 @@ std::pair<Weight, Optimizer_soln_status> Cplex::solve_(
     return getSolution(solution, false);
   else if (CPXMIP_TIME_LIM_INFEAS) {
     solution.clear();
-    return {-1, Optimizer_soln_status::no_solution};
+    return {InvalidEstimate, Optimizer_soln_status::no_solution};
   }
 
   char buf[CPXMESSAGEBUFSIZE];
@@ -1010,30 +1007,30 @@ std::pair<Weight, Optimizer_soln_status> Cplex::solve_(
     cout << "c WARNING. Cplex status = " << status << " " << buf << "\n";
   else
     cout << "c WARNING. Cplex status = " << status << "\n";
-  return {-1, Optimizer_soln_status::error};
+  return {InvalidEstimate, Optimizer_soln_status::error};
 }
 
-Weight Cplex::solve_lp_relaxation_(vector<double>& solution,
+WeightEstimate Cplex::solve_lp_relaxation_(vector<double>& solution,
                                    vector<double>& reduced_costs,
                                    vector<Var>& cplex_vars) {
   /* Unlike other solvers lp_relaxation returns the lp optimal value
      of all cplex variables---not just the bvars */
 
-  if (!linp) return -1.0;
+  if (!linp) return InvalidEstimate;
 
   int status{0};
-  double objval{-1.0};
+  WeightEstimate objval = InvalidEstimate;
   int nvars = CPXXgetnumcols(env, linp);
-  if (nvars <= 0) return -1.0;
+  if (nvars <= 0) return InvalidEstimate;
 
   solution.clear();
   reduced_costs.clear();
   solution.resize(nvars, 0.0);
   reduced_costs.resize(nvars, 0.0);
 
-  if (status = CPXXlpopt(env, linp)) {
+  if ((status = CPXXlpopt(env, linp))) {
     processError(status, false, "CPLEX Failed to optmize lp relaxation");
-    return -1.0;
+    return InvalidEstimate;
   }
 
   status = CPXXgetstat(env, linp);
@@ -1045,15 +1042,17 @@ Weight Cplex::solve_lp_relaxation_(vector<double>& solution,
     else
       cout << "c WARNING. Cplex status = " << status << "\n";
   } else {
-    if (status = CPXXgetobjval(env, linp, &objval))
+    double out_val;
+    if ((status = CPXXgetobjval(env, linp, &out_val)))
       processError(status, false,
                    "Problem getting objective value of lp-relaxation");
-    if (status = CPXXgetx(env, linp, solution.data(), 0, nvars - 1))
+    if ((status = CPXXgetx(env, linp, solution.data(), 0, nvars - 1)))
       processError(status, false,
                    "Problem getting lp-relaxation variable assignments");
-    if (status = CPXXgetdj(env, linp, reduced_costs.data(), 0, nvars - 1))
+    if ((status = CPXXgetdj(env, linp, reduced_costs.data(), 0, nvars - 1)))
       processError(status, false,
                    "Problem getting lp-relaxation variable assignments");
+    objval = WeightEstimate(out_val);
 
     cplex_vars.clear();
     for (int i = 0; i < nvars; i++) cplex_vars.push_back(in2ex(i));
@@ -1068,7 +1067,7 @@ void Cplex::writeCplexModel() {
   std::string fname = "mip_" + params.instance_file_name.substr(fn_start + 1) +
       std::to_string(numSolves) + ".mps";
   int status{};
-  if (status = CPXXwriteprob(env, mip, fname.c_str(), nullptr))
+  if ((status = CPXXwriteprob(env, mip, fname.c_str(), nullptr)))
     processError(status, false, "Could not write MIPS model");
 }
 
@@ -1086,7 +1085,7 @@ void Cplex::useBestModelStart(CPXLPptr this_mip) {
   CPXNNZ beg{0};
   int effort{1};
 
-  for (size_t sftCls = 0; sftCls < bvars.n_bvars(); sftCls++) {
+  for (int sftCls = 0; sftCls < static_cast<int>(bvars.n_bvars()); sftCls++) {
     auto ci = ex2in(bvars.varOfCls(sftCls));
     if (ci != var_Undef) {
       cplex_vars.push_back(ci);
@@ -1094,7 +1093,7 @@ void Cplex::useBestModelStart(CPXLPptr this_mip) {
       cplex_vals.push_back(val);
     }
   }
-  for (size_t v = 0; v < bvars.n_ovars(); v++)
+  for (int v = 0; v < static_cast<int>(bvars.n_ovars()); v++)
     if (!bvars.isBvar(v)) {
       auto ci = ex2in(v);
       if (ci != var_Undef) {
@@ -1106,15 +1105,15 @@ void Cplex::useBestModelStart(CPXLPptr this_mip) {
 
   if (!cplex_vars.empty()) {
     int status{};
-    if (status = CPXXaddmipstarts(env, this_mip, 1, cplex_vars.size(), &beg,
-                                  cplex_vars.data(), cplex_vals.data(), &effort,
-                                  nullptr))
+    if ((status = CPXXaddmipstarts(env, this_mip, 1, static_cast<CPXNNZ>(cplex_vars.size()), &beg,
+                                   cplex_vars.data(), cplex_vals.data(), &effort,
+                                   nullptr)))
       processError(status, false,
                    "CPLEX Failed to add best model as MIP start");
   }
 }
 
-std::pair<Weight, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solution,
+std::pair<WeightEstimate, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solution,
                                                         bool optimal) {
   // Return incumbent in solution and lower bound on objective value
   // as function value If passed bool "optimal" is true then cplex
@@ -1123,16 +1122,16 @@ std::pair<Weight, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solutio
 
   double objval{};
   int status;
-  if (status = CPXXgetobjval(env, mip, &objval))
+  if ((status = CPXXgetobjval(env, mip, &objval)))
     processError(status, false,
                  "Problem getting mip objective value of incumbent");
 
   if (optimal) {
-    if (objval > LB) LB = objval;
+    if (objval > LB.as_double()) LB = WeightEstimate(objval);
   } else {
     // set LB to current lower bound. Int weights ==> can round up.
     double bstobjval{};
-    if (status = CPXXgetbestobjval(env, mip, &bstobjval))
+    if ((status = CPXXgetbestobjval(env, mip, &bstobjval)))
       processError(status, false, "Problem getting mip best objective value");
 
     // DEBUG
@@ -1141,7 +1140,7 @@ std::pair<Weight, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solutio
     //	<< " current LB = " << LB << " integer wts = " << intWts <<
     //"\n";
 
-    if (bstobjval > LB) LB = bstobjval;
+    if (bstobjval > LB.as_double()) LB = WeightEstimate(bstobjval);
   }
 
   // cout << "Updated LB = " << LB << "\n";
@@ -1155,7 +1154,7 @@ std::pair<Weight, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solutio
       processError(status, false, "Problem getting mip variable assignments");
   }
 
-  for (size_t iv = 0; iv < vals.size(); ++iv) {
+  for (int iv = 0; iv < static_cast<int>(vals.size()); ++iv) {
     auto ev = in2ex(iv);
     if (ev != var_Undef) {
       auto val = vals[iv];
@@ -1171,7 +1170,7 @@ std::pair<Weight, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solutio
           solution.push_back(mkLit(ev, true));
       } else {  // found unset value
         solution.clear();
-        return {-1, Optimizer_soln_status::no_solution};
+        return {InvalidEstimate, Optimizer_soln_status::no_solution};
       }
     } else if (bvars.isBvar(ev))
       solution.push_back(bvars.nonCoreLit(ev));
@@ -1183,14 +1182,14 @@ std::pair<Weight, Optimizer_soln_status> Cplex::getSolution(vector<Lit>& solutio
 int Cplex::populate(double timeLimit, double gap) {
   int status;
   timeLimit = (timeLimit < 0) ? 1e+75 : timeLimit;
-  if (status = CPXXsetdblparam(env, CPX_PARAM_TILIM, timeLimit))
+  if ((status = CPXXsetdblparam(env, CPX_PARAM_TILIM, timeLimit)))
     processError(status, false, "Could not set CPLEX time limit for populate");
 
-  if (status = CPXXsetdblparam(env, CPX_PARAM_SOLNPOOLAGAP, gap))
+  if ((status = CPXXsetdblparam(env, CPX_PARAM_SOLNPOOLAGAP, gap)))
     processError(status, false,
                  "Could not set CPLEX pool absolute gap in populate");
 
-  if (status = CPXXsetinfocallbackfunc(env, NULL, NULL))
+  if ((status = CPXXsetinfocallbackfunc(env, nullptr, nullptr)))
     processError(status, false,
                  "Failed to unset logging callback function in populate");
 
@@ -1216,7 +1215,7 @@ void Cplex::getPopulatedSolution(int i, vector<Lit>& solution) {
       return;
     }
 
-    for (size_t sftCls = 0; sftCls < bvars.n_bvars(); sftCls++) {
+    for (int sftCls = 0; sftCls < static_cast<int>(bvars.n_bvars()); sftCls++) {
       auto ci = ex2in(bvars.varOfCls(sftCls));
       if (ci == var_Undef)
         solution.push_back(~bvars.litOfCls(sftCls));

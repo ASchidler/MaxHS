@@ -25,9 +25,8 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define BVARS_h
 
 #include <algorithm>
-#include <ostream>
 #include <vector>
-#include "maxhs/core/wcnf.h"
+#include "../core/wcnf.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -70,13 +69,13 @@ class Bvars {
   // Helper class to manage mapping of b-variables to soft clauses.
  public:
   Bvars(const Wcnf* f);
-  ~Bvars() {}
+  ~Bvars() = default;
 
   // number and sizes
-  size_t n_bvars() const { return nBvars; }
-  size_t n_blits() const { return nBvars * 2; }
-  size_t n_ovars() const { return nOvars; }
-  size_t n_vars() const { return var_types.size(); }
+  [[nodiscard]] size_t n_bvars() const { return nBvars; }
+  [[nodiscard]] size_t n_blits() const { return nBvars * 2; }
+  [[nodiscard]] size_t n_ovars() const { return nOvars; }
+  [[nodiscard]] size_t n_vars() const { return var_types.size(); }
 
   // make new variables
   Var newBVar() {
@@ -96,105 +95,105 @@ class Bvars {
   }
 
   // blit of soft clause
-  Var varOfCls(int i) const { return var(litOfCls(i)); }
+  [[nodiscard]] Var varOfCls(const int i) const { return var(litOfCls(i)); }
   // making litOfCls(i) true relaxes soft clause i---incurring a cost
   // in fbeq it means that the clause is falsified
-  Lit litOfCls(int i) const {
+  [[nodiscard]] Lit litOfCls(int i) const {
     assert(static_cast<size_t>(i) < theWcnf->nSofts());
     return clsBlit[i];
   }
 
   // Soft clause index of a bvar/blit
-  int clsIndex(Var v) const {
+  [[nodiscard]] int clsIndex(const Var v) const {
     assert(isBvar(v));
     return bvarCls[v];
   }
-  int clsIndex(Lit l) const { return clsIndex(var(l)); }
+  [[nodiscard]] int clsIndex(Lit l) const { return clsIndex(var(l)); }
 
   // convert a b-variable to its core lit or non-core lit (core lit = True ==>
   // relax corresponding soft clause)
-  Lit coreLit(Var v) const { return litOfCls(clsIndex(v)); }
-  Lit nonCoreLit(Var v) const { return ~coreLit(v); }
+  [[nodiscard]] Lit coreLit(Var v) const { return litOfCls(clsIndex(v)); }
+  [[nodiscard]] Lit nonCoreLit(Var v) const { return ~coreLit(v); }
 
   // Variable is a bvar
-  bool isBvar(Var v) const { return var_types[v].bvar; }
-  bool isBvar(Lit l) const { return isBvar(var(l)); }
+  [[nodiscard]] bool isBvar(Var v) const { return var_types[v].bvar; }
+  [[nodiscard]] bool isBvar(Lit l) const { return isBvar(var(l)); }
 
   // return true if bvar appears positively/negatively in soft clause.
   // I.e., setting to true/false incurs cost of sone soft clause.
-  bool coreIsPos(Var v) const { return isBvar(v) && var_types[v].core_is_pos; }
-  bool coreIsPos(Lit l) const { return coreIsPos(var(l)); }
-  bool coreIsNeg(Var v) const { return isBvar(v) && !coreIsPos(v); }
-  bool coreIsNeg(Lit l) const { return coreIsNeg(var(l)); }
+  [[nodiscard]] bool coreIsPos(Var v) const { return isBvar(v) && var_types[v].core_is_pos; }
+  [[nodiscard]] bool coreIsPos(Lit l) const { return coreIsPos(var(l)); }
+  [[nodiscard]] bool coreIsNeg(Var v) const { return isBvar(v) && !coreIsPos(v); }
+  [[nodiscard]] bool coreIsNeg(Lit l) const { return coreIsNeg(var(l)); }
 
   // Lit is a core bvar if it relaxes a clause when made true (falsifies clause
   // in Fbeq) it can appear in a core constraint non core bvars can appear in a
   // non-core constraint
-  bool isCore(Lit l) const { return isBvar(l) && (sign(l) != coreIsPos(l)); }
+  [[nodiscard]] bool isCore(Lit l) const { return isBvar(l) && (sign(l) != coreIsPos(l)); }
   // bool isCore(Lit l) const { return isBvar(l) && l == litOfCls(clsIndex(l));
   // }
-  bool isNonCore(Lit l) const { return isCore(~l); }
+  [[nodiscard]] bool isNonCore(Lit l) const { return isCore(~l); }
 
   // is original variable (could also be a bvar!)
-  bool isOvar(Var v) const { return var_types[v].original; }
-  bool isOvar(Lit l) const { return isOvar(var(l)); }
+  [[nodiscard]] bool isOvar(Var v) const { return var_types[v].original; }
+  [[nodiscard]] bool isOvar(Lit l) const { return isOvar(var(l)); }
 
   // appears in mutex
-  bool inMutex(Var v) const { return var_types[v].in_mutex; }
-  bool inMutex(Lit l) const { return inMutex(var(l)); }
+  [[nodiscard]] bool inMutex(Var v) const { return var_types[v].in_mutex; }
+  [[nodiscard]] bool inMutex(Lit l) const { return inMutex(var(l)); }
 
   // var appears in a mutex and making it postive/negative incurred the cost of
   // that original soft clause (i.e., before these softs were encoded into a
   // mutex)
-  bool orig_coreIsPos(Var v) const {
+  [[nodiscard]] bool orig_coreIsPos(Var v) const {
     return inMutex(v) && var_types[v].orig_core_is_pos;
   }
-  bool orig_coreIsPos(Lit l) const { return orig_coreIsPos(var(l)); }
-  bool orig_coreIsNeg(Var v) const { return inMutex(v) && !orig_coreIsPos(v); }
-  bool orig_coreIsNeg(Lit l) const { return orig_coreIsNeg(var(l)); }
+  [[nodiscard]] bool orig_coreIsPos(Lit l) const { return orig_coreIsPos(var(l)); }
+  [[nodiscard]] bool orig_coreIsNeg(Var v) const { return inMutex(v) && !orig_coreIsPos(v); }
+  [[nodiscard]] bool orig_coreIsNeg(Lit l) const { return orig_coreIsNeg(var(l)); }
 
   // This literal was originally a core or non-core bvar (before mx processing)
-  bool orig_IsCore(Lit l) const {
+  [[nodiscard]] bool orig_IsCore(Lit l) const {
     return inMutex(l) && (sign(l) != orig_coreIsPos(l));
   }
-  bool orig_IsNonCore(Lit l) const { return orig_IsCore(~l); }
+  [[nodiscard]] bool orig_IsNonCore(Lit l) const { return orig_IsCore(~l); }
 
-  int getMxNum(Var v) const { return mxNum[v]; }
-  int getMxNum(Lit l) const { return getMxNum(var(l)); }
+  [[nodiscard]] int getMxNum(Var v) const { return mxNum[v]; }
+  [[nodiscard]] int getMxNum(Lit l) const { return getMxNum(var(l)); }
 
-  Lit getMxDLit(Var v) const {
+  [[nodiscard]] Lit getMxDLit(Var v) const {
     assert(inMutex(v));
     return theWcnf->get_SCMxs()[getMxNum(v)].encoding_lit();
   }
-  Lit getMxDLit(Lit l) const { return getMxDLit(var(l)); }
+  [[nodiscard]] Lit getMxDLit(Lit l) const { return getMxDLit(var(l)); }
 
-  bool inCoreMx(Var v) const {
+  [[nodiscard]] bool inCoreMx(Var v) const {
     return inMutex(v) && theWcnf->get_SCMxs()[getMxNum(v)].is_core();
   }
-  bool inCoreMx(Lit l) const { return inCoreMx(var(l)); }
-  bool inNonCoreMx(Var v) const {
+  [[nodiscard]] bool inCoreMx(Lit l) const { return inCoreMx(var(l)); }
+  [[nodiscard]] bool inNonCoreMx(Var v) const {
     return inMutex(v) && !theWcnf->get_SCMxs()[getMxNum(v)].is_core();
   }
-  bool inNonCoreMx(Lit l) const { return inNonCoreMx(var(l)); }
+  [[nodiscard]] bool inNonCoreMx(Lit l) const { return inNonCoreMx(var(l)); }
 
-  bool isDvar(Var v) const { return var_types[v].dvar; }
-  bool isDvar(Lit l) const { return isDvar(var(l)); }
+  [[nodiscard]] bool isDvar(Var v) const { return var_types[v].dvar; }
+  [[nodiscard]] bool isDvar(Lit l) const { return isDvar(var(l)); }
 
-  bool isCntrl(Var v) const { return var_types[v].cntrl; }
-  bool isCntrl(Lit l) const { return var_types[var(l)].cntrl; }
+  [[nodiscard]] bool isCntrl(Var v) const { return var_types[v].cntrl; }
+  [[nodiscard]] bool isCntrl(Lit l) const { return var_types[var(l)].cntrl; }
 
   // Map bvar or blit to a 0 based index---allowing
   // storing vector based data about bvars/blits
-  int toIndex(Var v) const {
+  [[nodiscard]] int toIndex(Var v) const {
     assert(isBvar(v));
     return clsIndex(v);
   }
-  int toIndex(Lit l) const {
+  [[nodiscard]] int toIndex(Lit l) const {
     assert(isBvar(l));
     return clsIndex(l) * 2 + (int)sign(l);
   }
 
-  bool areSubsumedByMx(Lit l1, Lit l2) const {
+  [[nodiscard]] bool areSubsumedByMx(Lit l1, Lit l2) const {
     // binary clause (l1, l2) is subsumed by mutex information.
     return (inMutex(l1) && inMutex(l2) && getMxNum(l1) == getMxNum(l2) &&
             ((orig_IsNonCore(l1) && orig_IsNonCore(l2) && inCoreMx(l1)) ||
@@ -204,16 +203,16 @@ class Bvars {
   // Weight of a bvar, blit. For blit this is the cost of making the
   // literal true (zero if the lit hardens rather than relaxes the
   // clause.
-  Weight wt(Var v) const {
+  [[nodiscard]] uint64_t wt(Var v) const {
     assert(isBvar(v));
     return theWcnf->getWt(clsIndex(v));
   }
-  Weight wtNcls(int i) const {
+  [[nodiscard]] uint64_t wtNcls(int i) const {
     assert((size_t)i < n_bvars());
     return theWcnf->getWt(i);
   }
 
-  Weight wt(Lit l) const {
+  [[nodiscard]] uint64_t wt(Lit l) const {
     assert(isBvar(l));
       // bool isCore(Lit l) const { return isBvar(l) && (sign(l) != coreIsPos(l)); }
     // cout << "l = " << l << " isBVar() = " << isBvar(l) << " sign = "
@@ -222,35 +221,35 @@ class Bvars {
   }
   // Edgar changes start.
   // If we are sure that the literal is a core literal, we can use this function
-  Weight wt_core(Lit l) const {
+  [[nodiscard]] uint64_t wt_core(const Lit l) const {
     assert(isBvar(l));
     return theWcnf->getWt(clsIndex(l));
   }
   // Edgar changes end.
-  int clsSize(Var v) const {
+  [[nodiscard]] size_t clsSize(Var v) const {
     assert(isBvar(v));
     return theWcnf->softSize(clsIndex(v));
   }
-  int clsSize(Lit l) const {
+  [[nodiscard]] size_t clsSize(Lit l) const {
     assert(isBvar(l));
     return clsSize(var(l));
   }
 
-  Weight maxWt() const { return theWcnf->maxSftWt(); }
-  Weight minWt() const { return theWcnf->minSftWt(); }
+  [[nodiscard]] uint64_t maxWt() const { return theWcnf->maxSftWt(); }
+  [[nodiscard]] uint64_t minWt() const { return theWcnf->minSftWt(); }
 
   // Return a vector containing all the bvars.
-  vector<Var> getvars() {
+  [[nodiscard]] vector<Var> getvars() const {
     vector<Var> vars(n_bvars());
-    for (size_t i = 0; i < n_bvars(); i++) vars[i] = varOfCls(i);
+    for (int i = 0; i < static_cast<int>(n_bvars()); i++) vars[i] = varOfCls(i);
     return vars;
   }
 
   // Return a vector containing all core lits---make these true and the soft
   // clauses are falsified
-  vector<Lit> getCoreLits() {
+  [[nodiscard]] vector<Lit> getCoreLits() const {
     vector<Lit> lits(n_bvars());
-    for (size_t i = 0; i < n_bvars(); i++) lits[i] = litOfCls(i);
+    for (int i = 0; i < static_cast<int>(n_bvars()); i++) lits[i] = litOfCls(i);
     return lits;
   }
 
@@ -259,8 +258,8 @@ class Bvars {
 
  private:
   Var make_newVar() {
-    var_types.push_back({});
-    return var_types.size() - 1;
+    var_types.emplace_back();
+    return static_cast<int>(var_types.size()) - 1;
   }
   const Wcnf* theWcnf;
   size_t nBvars{}, nOvars{};

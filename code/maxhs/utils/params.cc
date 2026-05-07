@@ -25,8 +25,8 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <limits>
 using std::cout;
 
-#include "maxhs/utils/options.h"
-#include "maxhs/utils/params.h"
+#include "../utils/options.h"
+#include "../utils/params.h"
 
 using namespace MaxHS;
 
@@ -104,13 +104,13 @@ Option<double> opt_abstract_max_ave_size(
     "(-1==no limit)",
     100.0, Options::No_Limit);
 Option<unsigned> opt_abstract_optimizer_cores(
-    abstract, "abstract-optimizer_cores",
+    abstract, "abstract-optimizer-cores",
     "Generate cores from abstracted optimizer solution (0=cores from non-abstract "
     "soln only, 1=cores "
     "from abstract soln only, 2=cores from both abstract and non-abstract soln",
     2, 0, 2);
 Option<unsigned> opt_abstract_greedy_cores(
-    abstract, "abstract-greedy_cores",
+    abstract, "abstract-greedy-cores",
     "Generate cores from abstracted greedy solution (0=cores from non-abstract "
     "soln only, 1=cores "
     "from abstract soln only, 2=cores from both abstract and non-abstract soln",
@@ -119,7 +119,7 @@ Option<unsigned> opt_abstract_min_size(
     abstract, "abstract-minsize",
     "JB: minimum-size of summation before adding them", 2, 1);
 Option<unsigned> opt_abstract_max_core_size(
-    abstract, "abstract-max_core_size",
+    abstract, "abstract-max_core-size",
     "JB: max-size of core to consider when abstracting", 1000, 1);
 Option<unsigned> opt_abstract_min_cores(
     abstract, "abstract-min-cores",
@@ -165,7 +165,7 @@ Option<double> opt_unwt_lsu_cpu(
     50.0, Options::No_Limit);
 Option<double> opt_wt_lsu_cpu(
     specialSolvers, "wt-lsu-cpu",
-    "When solving an unweighted lsu problem this is the cpu limit for the special solver",
+    "When solving an weighted lsu problem this is the cpu limit for the special solver",
     1500.0, Options::No_Limit);
 Option<int> opt_lsu_var_limit(
     specialSolvers, "lsu-max-vars",
@@ -328,6 +328,10 @@ Option<bool> opt_lp_harden(
     seqOfSat, "lp-harden",
     "Use LP version of optimizer model to force soft clauses", true);
 
+Option<bool> opt_lp_harden_reduced(
+    seqOfSat, "lp-harden-reduced",
+    "Use LP version of optimizer model to force soft clauses with reduced cost fixing", true);
+
 // Other Controls
 // optimizer Solver Options
 #if defined(WITH_CPLEX)
@@ -358,8 +362,6 @@ Option<double> opt_optimizer_min_ticks(
     4.0, 1.0);
 
 // //Preprocessing
-Option<bool> opt_preprocess(pre, "preprocess", "Use minisat preprocessor",
-                            true);
 Option<bool> opt_prepro_wcnf_eqs(pre, "wcnf-eqs",
                                  "Find and reduce equalities in wcnf", true);
 Option<bool> opt_prepro_wcnf_units(pre, "wcnf-units",
@@ -386,6 +388,8 @@ Option<bool> opt_prepro_use_maxpre(pre, "use-maxpre",
 
 Option<double> opt_prepro_maxpre_time(pre, "maxpre-time",
                                       "Time to allocate to maxpre", 250, 0);
+Option<std::string> opt_maxpre_techniques(pre, "maxpre-techniques",
+        "The techniques to use with MaxPre", "[bu]#[buvsrgc]");
 
 Option<bool> opt_prepro_simplify_and_exit(
     pre, "simplify-only",
@@ -465,6 +469,7 @@ void Params::readOptions() {
   max_cpu_before_optimizer = opt_max_cpu_before_optimizer;
   //  max_optimizer_calls_before_opt = opt_max_optimizer_calls_before_optimum;
   lp_harden = opt_lp_harden;
+  lp_harden_reduced = opt_lp_harden_reduced;
 
   sort_assumps = opt_sort_assumps;
   bestmodel_mipstart = opt_b_m_s;
@@ -523,7 +528,6 @@ void Params::readOptions() {
   if (opt_optimizer_pop_nsoln == 0) trypop = 0;
 
   // preprocess
-  preprocess = opt_preprocess;
   wcnf_eqs = opt_prepro_wcnf_eqs;
   wcnf_harden = opt_prepro_wcnf_harden;
   wcnf_units = opt_prepro_wcnf_units;
@@ -533,6 +537,7 @@ void Params::readOptions() {
   mx_mem_limit = opt_prepro_mx_mem_lim;
   use_maxpre = opt_prepro_use_maxpre;
   maxpre_time = opt_prepro_maxpre_time;
+    maxpre_technique = opt_maxpre_techniques;
   mx_seed_originals = opt_prepro_mx_seed_originals;
   mx_constrain_hs = opt_prepro_mx_constrain_hs;
   mx_cpu_lim = (opt_prepro_mx_max_cpu > 0) ? opt_prepro_mx_max_cpu : noLimit;

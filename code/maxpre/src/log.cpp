@@ -29,8 +29,6 @@ Log::Log() {
 	labelsMatched = 0;
 	binaryCoresFound = 0;
 	toReallocate = 0;
-	initialWeightRange = 0;
-	weightRange = 0;
 }
 
 void Log::startTechnique(Technique t) {
@@ -39,7 +37,7 @@ void Log::startTechnique(Technique t) {
 	tTimer[activeTechnique].start();
 }
 
-void Log::stopTechnique([[maybe_unused]] Technique t) {
+void Log::stopTechnique(Technique t) {
 	assert(activeTechnique == t);
 	tTimer[activeTechnique].stop();
 	activeTechnique = none;
@@ -99,6 +97,24 @@ void Log::print(ostream& out) {
 	tLog[UH].print(out);
 	out<<"c LS\n";
 	tLog[LS].print(out);
+	out<<"c AM1\n";
+	tLog[AM1].print(out);
+	out<<"c TMS\n";
+	tLog[TMS].print(out);
+	out<<"c BBTMS\n";
+	tLog[BBTMS].print(out);
+	out<<"c LRED\n";
+	tLog[LRED].print(out);
+	out<<"c CRED\n";
+	tLog[CRED].print(out);
+	out<<"c MRED\n";
+	tLog[MRED].print(out);
+	out<<"c URED\n";
+	tLog[URED].print(out);
+	out<<"c HARD\n";
+	tLog[HARD].print(out);
+	out<<"c FLE\n";
+	tLog[FLE].print(out);
 	out.flush();
 }
 
@@ -118,6 +134,15 @@ void Log::printTime(ostream& out) {
 	out<<"c FLP "<<getTime(Technique::FLP)<<'\n';
 	out<<"c UH "<<getTime(Technique::UH)<<'\n';
 	out<<"c LS "<<getTime(Technique::LS)<<'\n';
+	out<<"c AM1 "<<getTime(Technique::AM1)<<'\n';
+	out<<"c TMS "<<getTime(Technique::TMS)<<'\n';
+	out<<"c BBTMS "<<getTime(Technique::BBTMS)<<'\n';
+	out<<"c LRED "<<getTime(Technique::LRED)<<'\n';
+	out<<"c CRED "<<getTime(Technique::CRED)<<'\n';
+	out<<"c MRED "<<getTime(Technique::MRED)<<'\n';
+	out<<"c URED "<<getTime(Technique::URED)<<'\n';
+	out<<"c HARD "<<getTime(Technique::HARD)<<'\n';
+	out<<"c FLE "<<getTime(Technique::FLE)<<'\n';
 	out.flush();
 }
 
@@ -125,8 +150,13 @@ void Log::printInfo(ostream& out) {
 	out<<"c Labels matched "<<labelsMatched<<'\n';
 	out<<"c Gates extracted "<<gatesExtracted<<'\n';
 	out<<"c Binary cores found "<<binaryCoresFound<<'\n';
-	out<<"c Original weight range "<<initialWeightRange<<'\n';
-	out<<"c Preprocessed weight range "<<weightRange<<'\n';
+	out<<"c Original weight range [";
+	for (int i=0; i<(int)initialWeightRange.size(); ++i) { out << (i?", ":"") << initialWeightRange[i];}
+	out << "]\n";
+	out<<"c {Preprocessed weight range [";
+	for (int i=0; i<(int)weightRange.size(); ++i) { out << (i?", ":"") << weightRange[i];}
+	out << "]\n";
+	out.flush();
 }
 
 double Log::getTime(Technique t) {
@@ -156,9 +186,21 @@ Log::Technique Log::charToTechnique(char c) {
 	else if (c == 'p') return Technique::FLP;
 	else if (c == 'h') return Technique::UH;
 	else if (c == 't') return Technique::LS;
+	else if (c == 'm') return Technique::AM1;
+	else if (c == 'G') return Technique::AM1; // greedy weights
+	else if (c == 'S') return Technique::AM1; // greedy weights + stratification
+	else if (c == 'Q') return Technique::AM1; // greedy weights + stratification, while loop
+	else if (c == 'T') return Technique::TMS;
+	else if (c == 'V') return Technique::BBTMS;
+	else if (c == 'd') return Technique::LRED;
+	else if (c == 'D') return Technique::CRED;
+	else if (c == 'M') return Technique::MRED;
+	else if (c == 'L') return Technique::URED;
+	else if (c == 'H') return Technique::HARD;
+	else if (c == 'U') return Technique::FLE;
+	else if (c == 'R') return Technique::FLE;
 	else {
 		assert(0);
-        return Technique::UP;
 	}
 }
 
@@ -179,6 +221,15 @@ void Log::timePlan(double timeLimit_, string useTechniques) {
 	eTime[Technique::FLP] = 0.15;
 	eTime[Technique::UH] = 0.15;
 	eTime[Technique::LS] = 0.15;
+	eTime[Technique::AM1] = 0.01; // TODO: tune
+	eTime[Technique::TMS] = 0.01; // TODO: tune
+	eTime[Technique::BBTMS] = 0.01; // TODO: tune
+	eTime[Technique::LRED] = 0.001; // TODO: tune
+	eTime[Technique::CRED] = 0.01; // TODO: tune
+	eTime[Technique::URED] = 0.01; // TODO: tune
+	eTime[Technique::MRED] = 0.001; // TODO: tune
+	eTime[Technique::HARD] = 0.005; // TODO: tune
+	eTime[Technique::FLE] = 0.03; // TODO: tune
 	set<Technique> useT;
 	for (char c : useTechniques) {
 		if (c == '[' || c == ']' || c == '#') continue;
@@ -207,6 +258,11 @@ bool Log::requestTime(Technique t) {
 	tTimeLimit[t] += toReallocate; // give reallocate time
 	toReallocate = 0;
 	return tTimer[t].getTime().count() < tTimeLimit[t];
+}
+
+double Log::allocatedTimeLeft(Technique t) {
+	if (timeLimit > infTime/2) return infTime;
+	return tTimeLimit[t] - tTimer[t].getTime().count() +  toReallocate;
 }
 
 void Log::newRequest(Technique t) {

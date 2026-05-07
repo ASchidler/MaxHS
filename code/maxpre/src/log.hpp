@@ -16,7 +16,7 @@ public:
 
 class Log {
 public:
-	enum Technique {none, BCE, UP, BVE, SE, SSR, SLE, BCR, SIE, EE, BVA, GSLE, FLP, UH, LS};
+	enum Technique {none, BCE, UP, BVE, SE, SSR, SLE, BCR, SIE, EE, BVA, GSLE, FLP, UH, LS, AM1, TMS, BBTMS, LRED, CRED, MRED, URED, HARD, FLE};
 	std::vector<double> eTime;
 	std::vector<double> tTimeLimit;
 	std::vector<Technique> askHistory;
@@ -44,13 +44,14 @@ public:
 	void stopTimer();
 	void timePlan(double timeLimit_, std::string useTechniques);
 	bool requestTime(Technique t);
+	double allocatedTimeLeft(Technique t);
 	void newRequest(Technique t);
 	void neverAgain(char t);
 	bool isTimeLimit();
 	void printTime(std::ostream& out);
 	void printInfo(std::ostream& out);
-	uint64_t initialWeightRange;
-	uint64_t weightRange;
+	std::vector<uint64_t> initialWeightRange;
+	std::vector<uint64_t> weightRange;
 };
 }
 #endif

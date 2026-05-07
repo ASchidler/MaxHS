@@ -37,9 +37,9 @@
 
 */
 
-#include "maxhs/ifaces/satsolver.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../ifaces/satsolver.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 namespace MaxHS_Iface {
 lbool SatSolver::solveBudget(const vector<Lit>& assumps, vector<Lit>& conflict,

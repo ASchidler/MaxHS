@@ -27,9 +27,9 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <vector>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
+#include "../glucose/core/SolverTypes.h"
 #else
-#include "minisat/core/SolverTypes.h"
+#include "../minisat/core/SolverTypes.h"
 #endif
 
 #ifdef GLUCOSE

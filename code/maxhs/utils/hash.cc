@@ -21,8 +21,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ***********/
-#include "maxhs/utils/hash.h"
-#include <iostream>
+#include "../utils/hash.h"
 
 uint32_t rnd_table[256]{
     868768155,  618522103,  1552882209, 80221016,   115080558,  1055832139,

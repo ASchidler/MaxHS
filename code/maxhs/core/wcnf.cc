@@ -27,23 +27,23 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <set>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
-#include "glucose/utils/System.h"
+#include "../glucose/core/SolverTypes.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/core/SolverTypes.h"
-#include "minisat/utils/System.h"
+#include "../minisat/core/SolverTypes.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/core/bvars.h"
-#include "maxhs/core/wcnf.h"
-#include "maxhs/ds/onewatch.h"
-#include "maxhs/ifaces/cadicalsatsolver.h"
-#include "maxhs/utils/clause_utils.h"
-#include "maxhs/utils/hash.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
-#include "maxhs/utils/parse.h"
-#include "maxhs/utils/zfstream.h"
+#include "../core/bvars.h"
+#include "../core/wcnf.h"
+#include "../ds/onewatch.h"
+#include "../ifaces/cadicalsatsolver.h"
+#include "../utils/clause_utils.h"
+#include "../utils/hash.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
+#include "../utils/parse.h"
+#include "../utils/zfstream.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -69,14 +69,14 @@ constexpr bool parse_DEBUG{false};
 constexpr unsigned prepro_DEBUG{false};
 constexpr unsigned maxpre_DEBUG{true};
 
-void Wcnf::set_dimacs_params(int nvars, int nclauses, Weight top) {
+void Wcnf::set_dimacs_params(int nvars, int nclauses, uint64_t top) {
   dimacs_nvars = nvars;
   dimacs_nclauses = nclauses;
   dimacs_top = top;
 }
 
-bool Wcnf::inputDimacs(const std::string input_name,
-                       const std::string file_name, bool preprocess) {
+bool Wcnf::inputDimacs(const std::string& input_name,
+                       const std::string& file_name, bool preprocess) {
   instance_file_name = file_name;
   double start_time = Minisat::cpuTime();
 
@@ -99,6 +99,12 @@ bool Wcnf::inputDimacs(const std::string input_name,
   is_hitting_set = test_if_input_is_hitting_set();
   if (is_hitting_set) log(1, "c WCNF instance is hitting set\n");
 
+  /*if (params.use_maxpre &&
+      (file_hards.total_size() + file_softs.total_size() <=
+       256 * 1024 * 1024) &&
+      file_softs.size() >= 5000)
+    try_maxpre();*/
+
   if (params.use_maxpre &&
       (file_hards.total_size() + file_softs.total_size() <=
        256 * 1024 * 1024))
@@ -112,7 +118,7 @@ bool Wcnf::inputDimacs(const std::string input_name,
   if (!params.chkSoln) {
     file_hards.clear();
     file_softs.clear();
-    vector<Weight> tmp;
+    vector<uint64_t> tmp;
     std::swap(file_wts, tmp);
   }
 
@@ -172,23 +178,23 @@ void Wcnf::parse_p_line(const string& ln) {
   parse_num(ln, ptr, dimacs_nvars);
   parse_num(ln, ptr, dimacs_nclauses);
   if (!isWcnf)
-    dimacs_top = std::numeric_limits<Weight>::max();
+    dimacs_top = UINT64_MAX;
   else
     try {
       parse_num(ln, ptr, dimacs_top);
-    } catch (...) { dimacs_top = std::numeric_limits<Weight>::max(); }
+    } catch (...) { dimacs_top = UINT64_MAX; }
   seen_p_line = true;
   DEBUG_PR<parse_DEBUG>("parsed pline: \"p ", (isWcnf ? "wcnf" : "cnf"),
                         " nvars = ", dimacs_nvars, " ncls = ", dimacs_nclauses,
                         " top = ",
-                        (dimacs_top < std::numeric_limits<Weight>::max()
+                        (dimacs_top < UINT64_MAX
                              ? std::to_string(dimacs_top)
                              : "no top (all clauses soft)\n"));
 }
 
-Weight Wcnf::get_wt(const char*& cur_pos, const string& ln) {
+uint64_t Wcnf::get_wt(const char*& cur_pos, const string& ln) const {
   if (isWcnf) {
-    long double wt;
+    uint64_t wt;
     parse_num(ln, cur_pos, wt);
     return wt;
   } else
@@ -197,7 +203,7 @@ Weight Wcnf::get_wt(const char*& cur_pos, const string& ln) {
 
 void Wcnf::get_file_lits(vector<int>& lits, const char*& cur_pos,
              const string& ln) {
-  int64_t lit;
+  int lit;
   lits.clear();
   while (true) {
     parse_num(ln, cur_pos, lit);
@@ -217,7 +223,7 @@ void Wcnf::parse_clause(const string& ln) {
       get_file_lits(input_cls, ++cur_pos, ln);
       add_file_hard_clause(input_cls);
     } else {
-      Weight wt;
+      uint64_t wt;
       wt = get_wt(cur_pos, ln);
       // cout << wt_fmt(wt) << "\n";
       get_file_lits(input_cls, cur_pos, ln);
@@ -225,7 +231,7 @@ void Wcnf::parse_clause(const string& ln) {
     }
   } else {
     // old format with weights >= top marking hard clauses
-    Weight wt;
+    uint64_t wt;
     wt = get_wt(cur_pos, ln);
     get_file_lits(input_cls, cur_pos, ln);
     add_file_dimacs_clause(input_cls, wt);
@@ -233,7 +239,7 @@ void Wcnf::parse_clause(const string& ln) {
   seen_clause = true;
 }
 
-void Wcnf::add_file_dimacs_clause(const vector<int>& lits, Weight w) {
+void Wcnf::add_file_dimacs_clause(const vector<int>& lits, uint64_t w) {
   // This routine needs to know dimacs_top (so set_dimacs_params should
   // have been called first) to determine if the clause is soft or hard
   if (w >= dimacs_top)
@@ -246,7 +252,7 @@ void Wcnf::add_file_hard_clause(const vector<int>& lits) {
   file_hards.addVec(lits);
 }
 
-void Wcnf::add_file_soft_clause(const vector<int>& lits, Weight w) {
+void Wcnf::add_file_soft_clause(const vector<int>& lits, uint64_t w) {
   file_softs.addVec(lits);
   file_wts.push_back(w);
 }
@@ -313,7 +319,7 @@ void Wcnf::_addHardClause(vector<Lit>& lits) {
   hard_cls.addVec(lits);
 }
 
-void Wcnf::addSoftClause(vector<Lit>& lits, Weight w) {
+void Wcnf::addSoftClause(vector<Lit>& lits, uint64_t w) {
   // zero weight clauses discarded by this interface function.
   if (w < 0)
     cout << "c ERROR: soft clause cannot have negative weight: " << w << "\n";
@@ -323,14 +329,13 @@ void Wcnf::addSoftClause(vector<Lit>& lits, Weight w) {
   }
 }
 
-void Wcnf::_addSoftClause(vector<Lit>& lits, Weight w) {
+void Wcnf::_addSoftClause(vector<Lit>& lits, uint64_t w) {
   // Use this routine when adding a clause not contained in the
   // original formula, e.g., adding preprocessing clause
   if (unsat) return;
   if (!rm_dups_and_check_tautology(lits)) return;  // skip tautologies
-  Weight intPart;
-  if (lits.size() > 0) {
-    if (modfl(w, &intPart) > 0) intWts = false;
+
+  if (!lits.empty()) {
     soft_cls.addVec(lits);
     soft_clswts.push_back(w);
     total_cls_wt += w;
@@ -365,12 +370,11 @@ void Wcnf::try_maxpre() {
   }
 
   pif = new maxPreprocessor::PreprocessorInterface(clauses, weights, top);
-  string techniques = "[bu]#[buvsrgc]";
   auto startTime = cpuTime();
   log(1, "c Running MAXPRE\n");
-  pif->preprocess(techniques, 0, params.maxpre_time);
+  pif->preprocess(params.maxpre_technique, 0, params.maxpre_time);
   auto duration = cpuTime() - startTime;
-  log(1, "c MAXPRE took ", time_fmt(duration), "s.\n");
+  log(1, "c MAXPRE took ", time_fmt(duration), "s with techniques ", params.maxpre_technique, ".\n");
 
   clauses.clear();
   weights.clear();
@@ -391,6 +395,7 @@ void Wcnf::try_maxpre() {
     log(1, "c using MAXPRE transformed formula\n");
     using_maxpre = true;
     vector<Lit> cls;
+    int new_vars = 0;
     for (size_t i = 0; i < clauses.size(); ++i) {
       cls.clear();
       for (auto file_lit : clauses[i]) {
@@ -399,13 +404,21 @@ void Wcnf::try_maxpre() {
       }
       if (weights[i] == top)
         addHardClause(cls);
-      else
+      else {
         addSoftClause(cls, weights[i]);
+        if (cls.size() == 1) {
+          auto cv = var(cls[0]);
+          if (cv >= pif->PPVarToSolverVar.size() || pif->PPVarToSolverVar[cv] == 0)
+            ++new_vars;
+        }
+      }
     }
+    // Extend by new reification variables
+    params.seed_all_limit += min(INT_MAX - params.seed_all_limit, new_vars);
   } else {
     using_maxpre = false;
     log(1, "c not using MAXPRE formula\n");
-    if (pif) delete pif;
+    delete pif;
   }
 }
 
@@ -414,7 +427,7 @@ void Wcnf::set_up_eq_and_fixed_maps() {
   fixed_tvals.resize(nVars(), l_Undef);
   eqLit.clear();
   eqLit.resize(nVars() * 2);
-  for (size_t i = 0; i < nVars(); i++) {
+  for (int i = 0; i < static_cast<int>(nVars()); i++) {
     auto lt = mkLit(i);
     set_eqLit(lt, lt);
   }
@@ -440,14 +453,14 @@ void Wcnf::simplify() {
   // Look for units and/or equalities implied by the hard clauses.
   // Simplify by hard units and replace y by x if x==y.
   if (params.wcnf_eqs || params.wcnf_units) subEqsAndUnits();
+  else {
+    // New b-variables are not added to soft units, e.g., (x). Instead
+    // we reuse the literal in the soft unit as its own b-variable. In this case
+    // we need to ensure that we have no duplicate softs for correctness.
+    rm_subsumed_softs(false);
+  }
 
-  // New b-variables are not added to soft units, e.g., (x). Instead
-  // we reuse the literal in the soft unit as its own b-variable. In this case
-  // we need to ensure that we have no duplicate softs for correctness.
-  else
-    // subEqsAndUnits() already calls rm_subsumed_softs (hence the else
-    // condition)
-    rm_subsumed_softs();
+  rm_subsumed_softs(true);
 
   // Find groups of mutually exclusive b-variables. Both positive
   // \sum bi <= 1 and negative \sum -bi <= 1.
@@ -466,7 +479,6 @@ void Wcnf::simplify() {
   // Some of these transformations might increase the forced (base) cost of
   // the WCNF and change the weights
   computeWtInfo();
-
   // remap the variables
   remapVars();
 
@@ -526,12 +538,12 @@ void Wcnf::simpleHarden() {
     DEBUG_PR<(prepro_DEBUG > 1)>("]\n");
   }
 
-  Weight wt_added{wt_max + 1}, wt_hardened{wt_max + 1};
-  for (int i = transitionWts.size() - 1; i >= 0; i--) {
+  uint64_t wt_added{wt_max + 1}, wt_hardened{wt_max + 1};
+  for (int i = static_cast<int>(transitionWts.size()) - 1; i >= 0; i--) {
     DEBUG_PR<prepro_DEBUG>("Processing wt transitionWts[", i,
                            "] = ", transitionWts[i], '\n');
     int n{0};
-    for (size_t c = 0; c < nSofts(); c++) {
+    for (int c = 0; c < static_cast<int>(nSofts()); c++) {
       // this is potentially quadratic. But in practice transitionWts is
       // quite small.
       if (transitionWts[i] <= soft_clswts[c] && soft_clswts[c] < wt_added) {
@@ -556,9 +568,9 @@ void Wcnf::simpleHarden() {
     log(1, "c WCNF hardened 0 soft clauses\n");
   } else {
     MaxHS::Packed_vecs<Lit> tmp;
-    vector<Weight> tmpWts;
+    vector<uint64_t> tmpWts;
     int nHardened{0};
-    for (size_t i = 0; i < nSofts(); i++)
+    for (int i = 0; i < static_cast<int>(nSofts()); i++)
       if (soft_clswts[i] >= wt_hardened) {
         nHardened++;
         auto sftcls = getSoft(i);
@@ -572,7 +584,7 @@ void Wcnf::simpleHarden() {
     total_cls_wt = 0;
     for (auto wt : soft_clswts) total_cls_wt += wt;
     log(1, "c WCNF hardened ", nHardened,
-        " soft clauses. New total_cls wt = ", wt_fmt(total_cls_wt), '\n');
+        " soft clauses. New total_cls wt = ", total_cls_wt, '\n');
   }
 }
 
@@ -597,15 +609,12 @@ void Wcnf::subEqsAndUnits() {
   log(1, "c WCNF sat_solver found ", sat_solver->getNFixed(),
       " hard units after simplification\n");
 
-  struct {
-    size_t ncls, total_size;
-  } before, after;
-  before = {hard_cls.size(), hard_cls.total_size()};
-  // hard_cls = reduce_by_eqs_and_units(sat_solver.get(), hard_cls, false);
+  struct { size_t ncls, total_size; } before = {hard_cls.size(), hard_cls.total_size()};
+
   auto [new_hard_cls, new_units] = sat_solver->get_all_clauses();
   for (auto e : new_units) sat_solver->addClause(e);
   hard_cls = std::move(new_hard_cls);
-  after = {hard_cls.size(), hard_cls.total_size()};
+  struct { size_t ncls, total_size; } after = {hard_cls.size(), hard_cls.total_size()};
 
   log(1, "c WCNF: Units and equality reduced #hard clauses by ",
       before.ncls - after.ncls, ", total lits in hard clauses by ",
@@ -615,12 +624,16 @@ void Wcnf::subEqsAndUnits() {
   // 2. reduce softs by found equalities and units.
   struct {
     size_t ncls, total_size;
-    Weight base_cost;
-  } before_s, after_s;
+    uint64_t base_cost;
+  } before_s = {soft_cls.size(), soft_cls.total_size(), base_cost};
   nfalse_softs = 0;
-  before_s = {soft_cls.size(), soft_cls.total_size(), base_cost};
   soft_cls = reduce_by_eqs_and_units(sat_solver.get(), soft_cls, true);
-  after_s = {soft_cls.size(), soft_cls.total_size(), base_cost};
+
+  struct {
+    size_t ncls, total_size;
+    uint64_t base_cost;
+  } after_s = {soft_cls.size(), soft_cls.total_size(), base_cost};
+
   log(1, "c WCNF: Units and equality reduced #soft clauses by ",
       before_s.ncls - after_s.ncls, ", total lits in soft clauses by ",
       before_s.total_size - after_s.total_size, ", and increased base cost by ",
@@ -630,9 +643,9 @@ void Wcnf::subEqsAndUnits() {
   // 3. Remove subsumed softs (hards should have already been reduced by
   //    cadical.
   before_s = {soft_cls.size(), soft_cls.total_size(), base_cost};
-  rm_subsumed_softs();
+  rm_subsumed_softs(false);
   after_s = {soft_cls.size(), soft_cls.total_size(), base_cost};
-  log(1, "c WCNF: rm_subsumed_softs reduced #soft clauses by",
+  log(1, "c WCNF: rm_subsumed_softs reduced #soft clauses by ",
       before_s.ncls - after_s.ncls, ", total lits in soft clauses by ",
       before_s.total_size - after_s.total_size, ", and increased base cost by ",
       after_s.base_cost - before_s.base_cost, " (base_cost = ", base_cost,
@@ -645,7 +658,7 @@ void Wcnf::subEqsAndUnits() {
     for (auto l : cls) appears[var(l)] |= sign(l) ? 0b01 : 0b10;
   for (auto cls : soft_cls)
     for (auto l : cls) appears[var(l)] |= sign(l) ? 0b01 : 0b10;
-  for (size_t v = 0; v != nVars(); v++) {
+  for (int v = 0; v != static_cast<int>(nVars()); v++) {
     if (appears[v] == 0b01) {  // pure -v
       ++pures;
       sat_solver->addClause(mkLit(v, true));
@@ -664,7 +677,7 @@ void Wcnf::subEqsAndUnits() {
 
   // 5. Set up eqLit and fixed_tvals maps---so solutions to original
   //    formula can be reconstructed (sat_solver will go out of scope)
-  for (size_t i = 0; i < nVars(); i++) {
+  for (int i = 0; i < static_cast<int>(nVars()); i++) {
     auto lt = mkLit(i);
     set_eqLit(lt, sat_solver->eqLit(lt));
     if constexpr (prepro_DEBUG) {
@@ -685,7 +698,7 @@ void Wcnf::subEqsAndUnits() {
         log(0, "c ERROR: fixed value not properly set\n");
     }
   }
-  for (size_t i = 0; i < nVars(); i++) {
+  for (int i = 0; i < static_cast<int>(nVars()); i++) {
     auto lt = mkLit(i);
     if constexpr (prepro_DEBUG) {
       if (get_eqLit(lt) != lt && fixed_value(lt) != l_Undef)
@@ -702,7 +715,7 @@ void Wcnf::subEqsAndUnits() {
 
   if constexpr (prepro_DEBUG) {
     // check eqLit and fixed_tvals map
-    for (size_t i = 0; i < nVars(); i++) {
+    for (int i = 0; i < nVars(); i++) {
       auto lt = mkLit(i);
       auto eq = sat_solver->eqLit(lt);
       if (eq != ~sat_solver->eqLit(~lt))
@@ -715,7 +728,7 @@ void Wcnf::subEqsAndUnits() {
             ") = ", sat_solver->eqLit(sat_solver->eqLit(lt)),
             " (not collapsed) \n");
     }
-    for (size_t i = 0; i < nVars(); i++) {
+    for (int i = 0; i < nVars(); i++) {
       auto lt = mkLit(i);
       auto eq = get_eqLit(lt);
       if (~eq != get_eqLit(~lt))
@@ -767,10 +780,11 @@ MaxHS::Packed_vecs<Lit> Wcnf::reduce_by_eqs_and_units(
     total_cls_wt = 0;
     for (auto wt : soft_clswts) total_cls_wt += wt;
   }
+  
   return tmp;
 }
 
-void Wcnf::rm_subsumed_softs() {
+void Wcnf::rm_subsumed_softs(bool only_duplicate) {
   if (unsat) return;
   // hards have been subsumption reduced by sat solver But softs need
   // special treatment as they can only be subsumed by a hard
@@ -807,13 +821,15 @@ void Wcnf::rm_subsumed_softs() {
       auto vj = soft_cls[sft_cdata[j].index];
       if (vi.size() == 1 && vj.size() == 1 && vi[0] == ~vj[0]) {
         ++n_res, ++n_rm;
-        Weight cost{}, residue{};
+        uint64_t cost{}, residue{};
         if (sft_cdata[i].w < sft_cdata[j].w) {
           vi[0] = vj[0];  // higher cost unit is preserved
           cost = sft_cdata[i].w;
+          assert(sft_cdata[j].w  >= cost);
           residue = sft_cdata[j].w - cost;
         } else {
           cost = sft_cdata[j].w;
+          assert(sft_cdata[i].w  >= cost);
           residue = sft_cdata[i].w - cost;
         }
         // note that if costs are equal residue becomes 0 and
@@ -838,7 +854,7 @@ void Wcnf::rm_subsumed_softs() {
   log(1, "c WCNF: removed ", n_rm, " softs by resolution and found ", n_res,
       " unit soft resolutions\n");
 
-  if (!hard_cls.empty() && !softs_are_all_units) {
+  if (! only_duplicate && !hard_cls.empty() && !softs_are_all_units) {
     OneWatch occur{hard_cls};
     vector<uint8_t> marks(nVars() * 2, false);
 
@@ -962,7 +978,7 @@ void Wcnf::rm_subsumed_softs() {
   // rewrite the softs
   if (nsubsumed + nself_subsumed + n_rm > 0) {
     MaxHS::Packed_vecs<Lit> tmpS;
-    vector<Weight> tmp_wts;
+    vector<uint64_t> tmp_wts;
     vector<Lit> new_soft;
 
     for (size_t i{0}; i < sft_cdata.size(); ++i) {
@@ -997,7 +1013,7 @@ void Wcnf::initSftClsData(vector<SftClsData>& cdata) {
   // set up hash codes for all soft clauses to check for duplicate
   // softs. For unit softs use the same hash code for -x and x (to
   // support resolutions.
-  for (size_t i = 0; i < nSofts(); i++)
+  for (int i = 0; i < static_cast<int>(nSofts()); i++)
     if (softSize(i) == 1) {
       vector<Var> unit{var(soft_cls[i][0])};
       cdata.emplace_back(static_cast<uint32_t>(i),
@@ -1020,7 +1036,7 @@ void Wcnf::initSftClsData(vector<SftClsData>& cdata) {
 }
 
 void Wcnf::feed_sat_solver_hards(SatSolver* const slv) {
-  for (size_t i = 0; i < nHards(); i++) slv->addClause(getHard(i));
+  for (int i = 0; i < static_cast<int>(nHards()); i++) slv->addClause(getHard(i));
   if (slv->theory_is_unsat()) {
     unsat = true;
     log(1, "c WCNF found hards to be unsat\n");
@@ -1031,6 +1047,7 @@ void Wcnf::mxBvars() {
   // modify the WCNF by finding at most one constraints among the bvars
   // and replacing all of these vars by one bvar.
   Bvars bvars{this};
+
   if (params.verbosity > 4) {
     cout << "BEFORE mxbvars\n";
     printFormula(bvars);
@@ -1043,7 +1060,7 @@ void Wcnf::mxBvars() {
   }
 }
 
-void Wcnf::processMxs(const vector<vector<Lit>> mxs, Bvars& bvars) {
+void Wcnf::processMxs(const vector<vector<Lit>>& mxs, Bvars& bvars) {
   // mxs should be disjoint collection of mx sets. Each set should be a
   // non empty set of blits all of which have the same weight. These
   // blits have the property that at most one of them can be true
@@ -1085,11 +1102,11 @@ void Wcnf::processMxs(const vector<vector<Lit>> mxs, Bvars& bvars) {
       cout << "c WARNING. Mx finder returned empty mx\n";
       continue;
     }
-    Weight unitWt = mx.size() > 0 ? bvars.wt(var(mx[0])) : 0.0;
-    bool core = mx.size() > 0 ? bvars.isCore(mx[0]) : false;
+    uint64_t unitWt = !mx.empty() ? bvars.wt(var(mx[0])) : 0;
+    bool core = !mx.empty() ? bvars.isCore(mx[0]) : false;
+    blits.clear();
     auto dvar = var_Undef;
     auto dlit = lit_Undef;
-    blits.clear();
     // if the mx is a core-mx it means that of a set of soft clauses
     // at most one can be false. One could define a new variable d
     // that is true if one of these soft clauses if false, and then a
@@ -1104,7 +1121,7 @@ void Wcnf::processMxs(const vector<vector<Lit>> mxs, Bvars& bvars) {
       for (auto l : mx) {
         auto ci = bvars.clsIndex(l);
         auto sftcls = getSoft(ci);
-        if (sftcls.size() == 0) {
+        if (sftcls.empty()) {
           cout << "c ERROR WCNF processMxs encountered zero length soft "
                   "clause\n";
           continue;
@@ -1135,55 +1152,56 @@ void Wcnf::processMxs(const vector<vector<Lit>> mxs, Bvars& bvars) {
       //   _addHardClause(sftcls);
       // }
       // _addSoftClause(~dlit, unitWt);
-    } /* else { If preprocessing with maxpre is disabled and we come
-      // across a non-core mutex, this else branch handles the basecost
-      // incorrectly, leading to an incorrect total cost. Need to be fixed.
+     } else {
+       // If preprocessing with maxpre is disabled and we come
+       // across a non-core mutex, this else branch handles the basecost
+       // incorrectly, leading to an incorrect total cost. Need to be fixed.
 
-      // If the mutex is a non-core then there is a set of soft clauses at
-      // most one of which can be TRUE. So we can add the wt of all but one
-      // to base cost. In additon the transformation to a single new soft
-      // clause
-      // (-d) where -d == one is TRUE, (d == all are false) is beneficial.
-      // As the solver assuming -d corresponds to assuming a disjunction
-      // (-b1 \/ -b2 \/ ... \/ -bk) (where the bi are the softs in the
-      // mutex. Assuming this disjunction leads to more powerful clauses
-      // than picking an arbitrary -bi to make true (i.e., an arbitrary soft
-      // clause to make true).
-      //
-      // We encode d as -d -> the disjunction of all literals in these
-      // soft clauses. But TODO we should also check the approach of Bacchus
-      // and Katesirelos CAV 2015 of introducing a b-var for each soft
-      // clause and then have -d -> the disjunction of these bvars
-    for (auto l : mx) {
-      auto ci = bvars.clsIndex(l);
-        auto sftcls = getSoft(ci);
-        if (sftcls.size() == 0) {
-          cout << "c ERROR WCNF processMxs encountered zero length soft "
-                  "clause\n";
-          continue;
-        }
-        for (auto x : sftcls) blits.push_back(x);  // union of softs
-        delMarks[ci] = 1;
-      }
-      dvar = bvars.newBVar();
-      dlit = mkLit(dvar);
-      blits.push_back(dlit);
-      _addHardClause(blits);
-      base_cost += unitWt * (mx.size() - 1);
-      nfalse_softs += (mx.size() - 1);
-      _addSoftClause(~dlit, unitWt);
-      
-      // if (!orig_usoft.empty())
-      //   mutexes.emplace_back(std::move(orig_usoft), coreMx, lit_Undef);
-    }
-    */
+       // If the mutex is a non-core then there is a set of soft clauses at
+       // most one of which can be TRUE. So we can add the wt of all but one
+       // to base cost. In addition the transformation to a single new soft
+       // clause
+       // (-d) where -d == one is TRUE, (d == all are false) is beneficial.
+       // As the solver assuming -d corresponds to assuming a disjunction
+       // (-b1 \/ -b2 \/ ... \/ -bk) (where the bi are the softs in the
+       // mutex. Assuming this disjunction leads to more powerful clauses
+       // than picking an arbitrary -bi to make true (i.e., an arbitrary soft
+       // clause to make true).
+       //
+       // We encode d as -d -> the disjunction of all literals in these
+       // soft clauses. But TODO we should also check the approach of Bacchus
+       // and Katesirelos CAV 2015 of introducing a b-var for each soft
+       // clause and then have -d -> the disjunction of these bvars
+     for (auto l : mx) {
+       auto ci = bvars.clsIndex(l);
+         auto sftcls = getSoft(ci);
+         if (sftcls.empty()) {
+           cout << "c ERROR WCNF processMxs encountered zero length soft "
+                   "clause\n";
+           continue;
+         }
+         for (auto x : sftcls) blits.push_back(x);  // union of softs
+         delMarks[ci] = 1;
+       }
+       dvar = bvars.newBVar();
+       dlit = mkLit(dvar);
+       blits.push_back(dlit);
+       _addHardClause(blits);
+       base_cost += unitWt * (mx.size() - 1);
+       nfalse_softs += (static_cast<int>(mx.size()) - 1);
+       _addSoftClause(~dlit, unitWt);
+
+       // if (!orig_usoft.empty())
+       //   mutexes.emplace_back(std::move(orig_usoft), coreMx, lit_Undef);
+     }
+
   }
 
   // now rewite the softs
   MaxHS::Packed_vecs<Lit> tmp;
   size_t j{0};
-  for (size_t i = 0; i < nSofts(); i++)
-    if (i >= delMarks.size() || !delMarks[i]) {
+  for (int i = 0; i < static_cast<int>(nSofts()); i++)
+    if (i >= static_cast<int>(delMarks.size()) || !delMarks[i]) {
       // delmarks don't extend to newly added softs
       tmp.addVec(getSoft(i));
       soft_clswts[j++] = soft_clswts[i];
@@ -1223,7 +1241,7 @@ class MXFinder {
         blitMarks(2 * bvars.n_vars(), 0) {}
   ~MXFinder() {
     for (auto p : blitMXes)
-      if (p) delete p;
+      delete p;
   }
   bool findMxs(vector<vector<Lit>>&);
   int nImpCalls{0};
@@ -1300,11 +1318,11 @@ bool MXFinder::findMxs(vector<vector<Lit>>& mxs) {
   bool find_cores = params.mx_find_mxes == 3 || params.mx_find_mxes == 1;
   bool find_ncores = params.mx_find_mxes == 3 || params.mx_find_mxes == 2;
   if (find_cores)
-    for (size_t i = 0; i < theWcnf->nSofts(); ++i) {
+    for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); ++i) {
       toProcess.push_back(bvars.litOfCls(i));
     }
   if (find_ncores)
-    for (size_t i = 0; i < theWcnf->nSofts(); ++i) {
+    for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); ++i) {
       toProcess.push_back(~bvars.litOfCls(i));
     }
 
@@ -1431,11 +1449,11 @@ bool MXFinder::findMxs(vector<vector<Lit>>& mxs) {
 
   if (params.verbosity > 0) {
     cout << "c WCNF mutexes: #mutexes found = " << mxs.size() << "\n";
-    if (mxs.size() > 0) {
-      double core_total_size{0};
-      double ncore_total_size{0};
-      int cores{0};
-      int ncores{0};
+    if (!mxs.empty()) {
+      size_t core_total_size{0};
+      size_t ncore_total_size{0};
+      size_t cores{0};
+      size_t ncores{0};
       for (auto& mx : mxs) {
         if (bvars.isCore(mx[0])) {
           cores++;
@@ -1446,11 +1464,11 @@ bool MXFinder::findMxs(vector<vector<Lit>>& mxs) {
         }
       }
       cout << "c WCNF mutexes: #cores mutexes = " << cores;
-      if (cores) cout << " ave. size = " << fix4_fmt(core_total_size / cores);
+      if (cores) cout << " ave. size = " << fix4_fmt(static_cast<double>(core_total_size) / static_cast<double>(cores));
       cout << "\n";
       cout << "c WCNF mutexes: #non-cores mutexes = " << ncores;
       if (ncores)
-        cout << " ave. size = " << fix4_fmt(ncore_total_size / ncores);
+        cout << " ave. size = " << fix4_fmt(static_cast<double>(ncore_total_size) / static_cast<double>(ncores));
       cout << "\n";
       cout << "c WCNF mutexes: time used = "
            << time_fmt(Minisat::cpuTime() - start_time) << "\n";
@@ -1574,11 +1592,11 @@ vector<Lit> MXFinder::growMx(Lit start) {
 
 bool MXFinder::fbeq() {
   // Add fbeq to solver.
-  for (size_t i = 0; i < theWcnf->nHards(); i++)
+  for (int i = 0; i < static_cast<int>(theWcnf->nHards()); i++)
     sat_solver->addClause(theWcnf->getHard(i));
   if (sat_solver->theory_is_unsat()) return false;
 
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     Lit blit = bvars.litOfCls(i);
     if (theWcnf->softSize(i) > 1) {
       vector<Lit> sftCls{theWcnf->getSoft(i)};
@@ -1609,7 +1627,7 @@ const vector<Lit>* MXFinder::getMXLits(Lit l) {
   // Since literals are marked at various stages, we must prune these cached
   // sets to remove newly marked literals (??do we need to do this??)
 
-  Weight lWT{0};  // rather than set up a class of template, we capture this
+  uint64_t lWT{0};  // rather than set up a class of template, we capture this
                   // local var in our lambda.
   auto not_coreMX = [this, &lWT](Lit l1) {
     return blitMarks[toInt(l1)] == inmx || !bvars.isNonCore(l1) ||
@@ -1711,8 +1729,8 @@ const vector<Lit>* MXFinder::getMXLits(Lit l) {
       }*/
     // debug
 
-    for (size_t i = 0; i < imps.size(); ++i)
-      imps[i] = ~imps[i];  // convert from implication to MX
+    for (auto & imp : imps)
+      imp = ~imp;  // convert from implication to MX
 
     totalMxMem += sizeof(Lit) * imps.size();
     blitMXes[toInt(l)] = new vector<Lit>(std::move(imps));
@@ -1801,30 +1819,34 @@ void Wcnf::remapVars() {
     }
   maxvar = nxtvar - 1;
 
-  MaxHS::Packed_vecs<Lit> tmp;
   vector<Lit> c;
-  for (auto cls : hard_cls) {
-    c.clear();
-    for (auto l : cls) {
-      assert(ex2in[var(l)] != var_Undef);
-      c.push_back(
-          mkLit(ex2in[var(l)], flipped_vars[var(l)] ? !sign(l) : sign(l)));
+  {
+    MaxHS::Packed_vecs<Lit> tmp;
+    for (auto cls : hard_cls) {
+      c.clear();
+      for (auto l : cls) {
+        assert(ex2in[var(l)] != var_Undef);
+        c.push_back(
+            mkLit(ex2in[var(l)], flipped_vars[var(l)] ? !sign(l) : sign(l)));
+      }
+      tmp.addVec(c);
     }
-    tmp.addVec(c);
+    hard_cls = std::move(tmp);
   }
-  hard_cls = std::move(tmp);
-  tmp.clear();
 
-  for (auto cls : soft_cls) {
-    c.clear();
-    for (auto l : cls) {
-      assert(ex2in[var(l)] != var_Undef);
-      c.push_back(
-          mkLit(ex2in[var(l)], flipped_vars[var(l)] ? !sign(l) : sign(l)));
+  {
+    MaxHS::Packed_vecs<Lit> tmp;
+    for (auto cls : soft_cls) {
+      c.clear();
+      for (auto l : cls) {
+        assert(ex2in[var(l)] != var_Undef);
+        c.push_back(
+            mkLit(ex2in[var(l)], flipped_vars[var(l)] ? !sign(l) : sign(l)));
+      }
+      tmp.addVec(c);
     }
-    tmp.addVec(c);
+    soft_cls = std::move(tmp);
   }
-  soft_cls = std::move(tmp);
 
   for (auto& mx : mutexes) {
     for (auto& l : mx.soft_clause_lits_mod())
@@ -1864,7 +1886,7 @@ vector<lbool> Wcnf::rewriteModelToInput(const vector<lbool>& ubmodel) {
   // augment model with known fixed values. Note fixed_values have been
   // updated to account for equalities--so don't need to check value of
   // equivalent lit.
-  for (size_t i = 0; i < ex_model.size(); i++) {
+  for (int i = 0; i < static_cast<int>(ex_model.size()); i++) {
     if (ex_model[i] == l_Undef && fixed_value(i) != l_Undef) {
       ex_model[i] = fixed_value(i);
     }
@@ -1872,7 +1894,7 @@ vector<lbool> Wcnf::rewriteModelToInput(const vector<lbool>& ubmodel) {
 
   // set values of variables removed by eq substitution
   // that do not have a fixed value.
-  for (size_t i = 0; i < ex_model.size(); i++) {
+  for (int i = 0; i < static_cast<int>(ex_model.size()); i++) {
     auto lt = mkLit(i);
     if (fixed_value(lt) == l_Undef && lt != get_eqLit(lt)) {
       if constexpr (prepro_DEBUG) {
@@ -1892,8 +1914,8 @@ vector<lbool> Wcnf::rewriteModelToInput(const vector<lbool>& ubmodel) {
     }
   }
 
-  for (size_t i = 0; i < ex_model.size(); i++)
-    if (ex_model[i] == l_Undef) ex_model[i] = l_False;
+  for (auto & i : ex_model)
+    if (i == l_Undef) i = l_False;
 
   if (using_maxpre) {
     vector<int> truelits;
@@ -1918,7 +1940,7 @@ vector<lbool> Wcnf::rewriteModelToInput(const vector<lbool>& ubmodel) {
 }
 
 // verify model against original formula.
-Weight Wcnf::checkModel(const vector<lbool>& ubmodel, int& nfalseSofts) {
+uint64_t Wcnf::checkModel(const vector<lbool>& ubmodel, int& nfalseSofts) {
   assert(params.chkSoln);
   nfalseSofts = 0;
   bool hards_not_sat{false};
@@ -1940,7 +1962,7 @@ Weight Wcnf::checkModel(const vector<lbool>& ubmodel, int& nfalseSofts) {
     cout << "c ERROR WCNF. Model does not satisfy the hards\n";
   }
 
-  Weight w{0};
+  uint64_t w{0};
   int i = 0;
   for (auto sc : file_softs) {
     bool isSat = false;
@@ -1961,35 +1983,154 @@ Weight Wcnf::checkModel(const vector<lbool>& ubmodel, int& nfalseSofts) {
   return w;
 }
 
+// verify model against preprocessed MAXPRE formula.
+uint64_t Wcnf::checkPreprocessingModel(const vector<lbool>& ubmodel, int& nfalseSofts) {
+  assert(params.chkSoln);
+  assert(using_maxpre);
+  assert(pif != nullptr);
+
+  nfalseSofts = 0;
+  bool hards_not_sat{false};
+
+  vector<lbool> prepro_model = rewriteModelToPreprocessing(ubmodel);
+
+  vector<vector<int>> clauses;
+  vector<uint64_t> weights;
+  vector<int> ignore_labels;
+  pif->getInstance(clauses, weights, ignore_labels);
+
+  uint64_t top = pif->getTopWeight();
+
+  for (size_t i = 0; i < clauses.size(); ++i) {
+    if (weights[i] != top) continue;
+    bool isSat = false;
+    for (auto lt : clauses[i]) {
+      auto var = abs(lt) - 1;
+      if (var >= static_cast<int>(prepro_model.size())) continue;
+      if (((lt < 0) && prepro_model[var] == l_False) ||
+          ((lt > 0) && prepro_model[var] == l_True)) {
+        isSat = true;
+        break;
+          }
+    }
+    if (!isSat) hards_not_sat = true;
+  }
+  if (hards_not_sat) {
+    cout << "c ERROR MAXPRE. Model does not satisfy the hards\n";
+  }
+
+  uint64_t w{0};
+  for (size_t i = 0; i < clauses.size(); ++i) {
+    if (weights[i] == top) continue;
+    bool isSat = false;
+    for (auto lt : clauses[i]) {
+      auto var = abs(lt) - 1;
+      if (var >= static_cast<int>(prepro_model.size())) continue;
+      if (((lt < 0) && prepro_model[var] == l_False) ||
+          ((lt > 0) && prepro_model[var] == l_True)) {
+        isSat = true;
+        break;
+          }
+    }
+    if (!isSat) {
+      w += weights[i];
+      ++nfalseSofts;
+    }
+  }
+  return w;
+}
+
+// Take model found by solver and rewrite it into model of the
+// preprocessed/internal formula (before mapping back with MAXPRE).
+vector<lbool> Wcnf::rewriteModelToPreprocessing(const vector<lbool>& ubmodel) {
+  // all original internal vars are preserved by solver. But
+  // more vars might be added after.
+  vector<lbool> ex_model(nOrigVars(), l_Undef);
+
+  for (size_t i = 0; i < in2ex.size() && i < ubmodel.size(); ++i) {
+    if (in2ex[i] != var_Undef && in2ex[i] < static_cast<Var>(nOrigVars())) {
+      auto ex_var = in2ex[i];
+      ex_model[ex_var] = flipped_vars[ex_var] ? ubmodel[i].neg() : ubmodel[i];
+      if constexpr (prepro_DEBUG) {
+        if (fixed_value(ex_var) != l_Undef)
+          log(0,
+              "c ERROR in rewriteModelToPrepro. fixed_values set for "
+              "external "
+              "variable\n");
+        if (get_eqLit(mkLit(ex_var)) != mkLit(ex_var) ||
+            get_eqLit(~mkLit(ex_var)) != ~mkLit(ex_var))
+          log(0,
+              "c ERROR in rewriteModelToPrepro. eqLits set for external "
+              "variable\n");
+      }
+    }
+  }
+
+  // augment model with known fixed values. Note fixed_values have been
+  // updated to account for equalities--so don't need to check value of
+  // equivalent lit.
+  for (int i = 0; i < static_cast<int>(ex_model.size()); i++) {
+    if (ex_model[i] == l_Undef && fixed_value(i) != l_Undef) {
+      ex_model[i] = fixed_value(i);
+    }
+  }
+
+  // set values of variables removed by eq substitution
+  // that do not have a fixed value.
+  for (int i = 0; i < static_cast<int>(ex_model.size()); i++) {
+    auto lt = mkLit(i);
+    if (fixed_value(lt) == l_Undef && lt != get_eqLit(lt)) {
+      if constexpr (prepro_DEBUG) {
+        if (ex_model[i] != l_Undef)
+          log(0,
+              "c ERROR sat model sets variable that should have been "
+              "equality "
+              "substituted ",
+              lt, " = ", get_eqLit(lt), '\n');
+      }
+      auto eq = get_eqLit(lt);
+      if (ex_model[var(eq)] == l_Undef) ex_model[var(eq)] = l_False;
+      if (sign(lt) == sign(eq))
+        ex_model[i] = ex_model[var(eq)];
+      else
+        ex_model[i] = ex_model[var(eq)].neg();
+    }
+  }
+
+  for (auto & i : ex_model)
+    if (i == l_Undef) i = l_False;
+  return ex_model;
+}
+
 // Stats and output
 void Wcnf::computeWtInfo() {
   diffWts.clear();
   diffWtCounts.clear();
   transitionWts.clear();
 
-  if (soft_clswts.size() == 0) {
-    wt_min = wt_max = wt_mean = wt_var = 0;
+  if (soft_clswts.empty()) {
+    wt_min = wt_max = 0;
+    wt_var = wt_mean = 0;
     return;
   }
 
   wt_min = wt_max = 0;
-  vector<Weight> wts(soft_clswts);
+  vector<uint64_t> wts(soft_clswts);
   std::sort(wts.begin(), wts.end());
 
   wt_min = wts.front();
   wt_max = wts.back();
 
-  wt_mean = wt_var = 0;
+  wt_mean = wt_var = total_cls_wt = 0;
   for (auto x : wts) {
-    wt_mean += x;
+    total_cls_wt += x;
     // cout << "NextWeight: " << wt_fmt(x) << std::endl;
   }
   // cout << "sum of weights: " << wt_fmt(wt_mean) << std::endl;
-  total_cls_wt = wt_mean;
 
-  wt_mean /= wts.size();
-  for (auto x : wts) wt_var += (x - wt_mean) * (x - wt_mean);
-  wt_var /= wts.size() - 1;
+  wt_mean = static_cast<long double>(totalClsWt()) / static_cast<long double>(wts.size());
+  for (auto x : wts) wt_var += (static_cast<long double>(x) - wt_mean) * (static_cast<long double>(x) - wt_mean);
+  wt_var /= static_cast<long double>(wts.size() - 1);
 
   size_t j{0};
   diffWts.push_back(wts[0]);
@@ -2003,7 +2144,7 @@ void Wcnf::computeWtInfo() {
       diffWtCounts.push_back(1);
     }
 
-  Weight wtSoFar = diffWts[0] * diffWtCounts[0];
+  uint64_t wtSoFar = diffWts[0] * diffWtCounts[0];
   for (size_t i = 1; i < diffWts.size(); i++) {
     if (diffWts[i] > wtSoFar) transitionWts.push_back(diffWts[i]);
     wtSoFar += diffWts[i] * diffWtCounts[i];
@@ -2015,41 +2156,41 @@ void Wcnf::printFormulaStats() {
   cout << "c Instance: " << instance_file_name << "\n";
   cout << "c #vars: " << nVars() << "\n";
   cout << "c #Clauses: " << hard_cls.size() + n_units + soft_cls.size() << "\n";
-  cout << "c Total Soft Cls Wt: " << wt_fmt(totalWt()) << '\n';
+  cout << "c Total Soft Cls Wt: " << totalWt() << '\n';
   cout << "c HARD: #Clauses = " << hard_cls.size() + n_units
        << ", Total Lits = " << hard_cls.total_size() + n_units << ", Ave Len = "
        << fix4_fmt((hard_cls.size() + n_units > 0)
-                       ? (1.0 * hard_cls.total_size() + n_units) /
-                           (hard_cls.size() + n_units)
+                       ? (1.0 * static_cast<double>(hard_cls.total_size()) + n_units) /
+                           static_cast<double>(hard_cls.size() + n_units)
                        : 0.0)
        << " #units = " << n_units << "\n";
   cout << "c SOFT: #Clauses = " << soft_cls.size()
        << ", Total Lits = " << soft_cls.total_size() << ", Ave Len = "
-       << fix4_fmt(soft_cls.size()
+       << fix4_fmt(!soft_cls.empty()
                        ? static_cast<double>(soft_cls.total_size()) /
-                           soft_cls.size()
-                       : 0)
-       << "\n";
-  cout << "c Total Soft Clause Weight (+ basecost): " << wt_fmt(totalClsWt())
-       << " (+ " << wt_fmt(baseCost()) << " from " << nfalse_softs
-       << " false softs)\n";
+                           static_cast<double>(soft_cls.size())
+                       : 0.0)
+       << std::endl;
+  cout << "c Total Soft Clause Weight (+ basecost): " << totalClsWt()
+       << " (+ " << baseCost() << " from " << nfalse_softs
+       << " false softs)" << std::endl;;
   cout << "c SOFT%: "
        << fix4_fmt(soft_cls.size() + hard_cls.size() + n_units
-                       ? (100.0 * soft_cls.size()) /
-                           (soft_cls.size() + hard_cls.size() + n_units)
+                       ? (100.0 * static_cast<double>(soft_cls.size())) /
+                           static_cast<double>(soft_cls.size() + hard_cls.size() + n_units)
                        : 0)
        << "%\n";
   cout << "c #distinct weights: " << nDiffWts()
        << ", mean = " << fix4_fmt(aveSftWt())
        << ", std. dev = " << fix4_fmt(std::sqrt(varSftWt()))
-       << ", min = " << wt_fmt(minSftWt()) << ", max = " << wt_fmt(maxSftWt())
+       << ", min = " << minSftWt() << ", max = " << maxSftWt()
        << "\n";
   cout << "c Parse time: " << fix4_fmt(parsing_time) << " secs.\n";
   cout << "c Wcnf Space Required: "
        << fix4_fmt(
-              ((hard_cls.total_size() + soft_cls.total_size()) * sizeof(Lit) +
-               soft_clswts.size() * sizeof(Weight)) /
-              (1024 * 1024))
+              static_cast<double>(hard_cls.total_size() + soft_cls.total_size() * sizeof(Lit) +
+               soft_clswts.size() * sizeof(uint64_t)) /
+              (1024.0 * 1024.0))
        << "MB\n";
   if (unsat) cout << "c Wcnf is UNSAT (hards are contradictory)\n";
   cout << "c ================================"
@@ -2061,27 +2202,27 @@ void Wcnf::printSimpStats() {
   cout << "c VARS: #vars = " << nVars() << '\n';
   cout << "c HARD: #Clauses = " << hard_cls.size()
        << ", Total Lits = " << hard_cls.total_size() << ", Ave Len = "
-       << fix4_fmt((hard_cls.size() > 0)
-                       ? (1.0 * hard_cls.total_size()) / hard_cls.size()
+       << fix4_fmt((!hard_cls.empty())
+                       ? (1.0 * static_cast<double>(hard_cls.total_size())) / static_cast<double>(hard_cls.size())
                        : 0.0)
        << "\n";
   cout << "c SOFT: #Clauses = " << soft_cls.size()
        << ", Total Lits = " << soft_cls.total_size() << ", Ave Len = "
-       << fix4_fmt((1.0 * soft_cls.total_size()) / soft_cls.size()) << "\n";
-  cout << "c Total Soft Clause Weight (+ basecost): " << wt_fmt(totalClsWt())
+       << fix4_fmt((1.0 * static_cast<double>(soft_cls.total_size())) / static_cast<double>(soft_cls.size())) << "\n";
+  cout << "c Total Soft Clause Weight (+ basecost): " << totalClsWt()
        << " (+ " << wt_fmt(baseCost()) << " from " << nfalse_softs
        << " false softs)\n";
   cout << "c #distinct weights: " << nDiffWts()
        << ", mean = " << fix4_fmt(aveSftWt())
        << ", std. dev = " << fix4_fmt(std::sqrt(varSftWt()))
-       << ", min = " << wt_fmt(minSftWt()) << ", max = " << wt_fmt(maxSftWt())
+       << ", min = " << minSftWt() << ", max = " << maxSftWt()
        << "\n";
   cout << "c Total Clauses: " << hard_cls.size() + soft_cls.size() << "\n";
   cout << "c Wcnf Space Required: "
-       << fix4_fmt(((hard_cls.total_size() + soft_cls.total_size() +
+       << fix4_fmt(static_cast<double>((hard_cls.total_size() + soft_cls.total_size() +
                      file_hards.total_size() + file_softs.total_size()) *
                         sizeof(Lit) +
-                    (soft_clswts.size() + file_wts.size()) * sizeof(Weight)) /
+                    (soft_clswts.size() + file_wts.size()) * sizeof(uint64_t)) /
                    1000000.0)
        << "MB\n";
   if (unsat) cout << "c Wcnf is UNSAT (hards are contradictory)\n";

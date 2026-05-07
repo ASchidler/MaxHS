@@ -29,13 +29,11 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <ostream>
 #include <vector>
 
-#include "minisat/core/SolverTypes.h"
-
-#include "cadical/src/cadical.hpp"
-#include "maxhs/ifaces/cadicalsatsolver.h"
-#include "maxhs/utils/clause_utils.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../cadical/src/cadical.hpp"
+#include "../ifaces/cadicalsatsolver.h"
+#include "../utils/clause_utils.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 using namespace MaxHS_Iface;
 using sat_solver = CaDiCaL::Solver;
@@ -44,14 +42,35 @@ using Minisat::var;
 
 /*************************************************/
 // Private
-int cadicalSolver::var2cadi(const Var v) { return v + 1; }
-int cadicalSolver::lit2cadi(const Lit l) {
+int cadicalSolver::get_and_declare_new_fresh_var () {
+  int solver_fresh = vars () + 1;
+  if (solver_fresh >= max_declared_var) {
+    max_declared_var = solver_fresh;
+    return solver_fresh;
+  }
+  return max_declared_var++;
+}
+int cadicalSolver::var2cadi(const Var v) const {
+  return v+1;
+  /*
+  if ((size_t)v < var_mapping.size ()) {
+    if (var_mapping[v] == -1) {
+      var_mapping[v] = get_and_declare_new_fresh_var ();
+    }
+    return var_mapping[v];
+  }
+  var_mapping.resize (v, -1);
+  
+  var_mapping[v] = get_and_declare_new_fresh_var ();
+  return var_mapping[v];*/
+}
+int cadicalSolver::lit2cadi(const Lit l) const {
   int v = var(l) + 1;
   return sign(l) ? -v : v;
 }
 
-Var cadicalSolver::cadi2var(const int c) { return abs(c) - 1; }
-Lit cadicalSolver::cadi2lit(const int c) {
+Var cadicalSolver::cadi2var(const int c) const { return abs(c) - 1; }
+Lit cadicalSolver::cadi2lit(const int c) const {
   int v = cadi2var(c);
   return c < 0 ? mkLit(v, true) : mkLit(v);
 }
@@ -79,8 +98,10 @@ lbool cadicalSolver::solve_(const vector<Lit>& assumps, vector<Lit>& conflict,
     mark_lit_in_solver(l);
     sat_solver::assume(lit2cadi(l));
   }
-  limit("conflicts", confBudget);
-  limit("propagations", propagationBudget);
+  auto lim_res = limit("conflicts", confBudget);
+  assert(lim_res);
+  lim_res = limit("propagations", propagationBudget);
+  assert(lim_res);
   int res = sat_solver::solve();
   if (res == 0) return l_Undef;
   if (res == 10) return l_True;
@@ -152,24 +173,26 @@ lbool cadicalSolver::simplify(int rounds) {
 }
 
 lbool cadicalSolver::no_elim_simplify() {
-  int res = sat_solver::no_elim_simplify();
-  if (res == 10) return l_True;
-  if (res == 20)
-    return l_False;
-  else
-    return l_Undef;
+  sat_solver::set ("elim", false);
+  sat_solver::set ("fastelim", false);
+  lbool res = simplify (3);
+  sat_solver::set ("elim", true);
+  sat_solver::set ("fastelim", true);
+  return res;
 }
 
 bool cadicalSolver::findImplications(const vector<Lit>& assumps,
                                      vector<Lit>& imps) {
   vector<int> iassumps, iimps;
   for (auto lit : assumps) {
-    if (lit_in_solver(lit)) iassumps.push_back(lit2cadi(lit));
+    if (lit_in_solver(lit)) sat_solver::assume (lit2cadi(lit));
   }
-  auto res = sat_solver::find_up_implicants(iassumps, iimps);
-  imps.clear();
+  auto res = sat_solver::propagate ();
   if (res)
-    for (auto ilit : iimps) imps.push_back(cadi2lit(ilit));
+    return res;
+  sat_solver::implied (iimps);
+  imps.clear();
+  for (auto ilit : iimps) imps.push_back(cadi2lit(ilit));
   // else
   // cout << "findImplications bad result " << assumps << " res " << res <<
   // '\n';
@@ -177,7 +200,9 @@ bool cadicalSolver::findImplications(const vector<Lit>& assumps,
 }
 
 bool cadicalSolver::unit_propagate() {
-  auto res = sat_solver::root_level_propagate();
+  Solver::reset_assumptions();
+  // TODO: Backtrack here could yield more units.
+  auto res = sat_solver::propagate ();
   return res;
 }
 
@@ -205,13 +230,15 @@ void cadicalSolver::setPolarity(lbool pol, Var v) {
 lbool cadicalSolver::modelValue(Lit p) const {
   if (!lit_in_solver(p) || status() != 10) return l_Undef;
   int res = val(lit2cadi(p));
-  return res > 0 ? l_True : l_False;
+  assert (res);
+  return res == lit2cadi (p) ? l_True : l_False;
 }
 
 lbool cadicalSolver::modelValue(Var x) const {
   if (!var_in_solver(x) || status() != 10) return l_Undef;
   int res = val(var2cadi(x));
-  return res > 0 ? l_True : l_False;
+  assert (res);
+  return res == var2cadi (x) ? l_True : l_False;
 }
 
 lbool cadicalSolver::fixedValue(const Var x) const {
@@ -228,15 +255,7 @@ lbool cadicalSolver::fixedValue(const Lit p) const {
 
 Lit cadicalSolver::eqLit(Lit p) {
   if (!lit_in_solver(p)) return p;
-  return cadi2lit(sat_solver::eqLit(lit2cadi(p)));
-}
-
-bool cadicalSolver::get_ith_clause(vector<Lit>& cls, size_t i) const {
-  vector<int> icls;
-  cls.clear();
-  auto res = sat_solver::get_ith_clause(icls, i);
-  for (auto ilt : icls) cls.push_back(cadi2lit(ilt));
-  return res;
+  return cadi2lit(eqLit(lit2cadi(p)));
 }
 
 // wrap interface level FnOnClause class in cadical specific clause
@@ -244,16 +263,17 @@ bool cadicalSolver::get_ith_clause(vector<Lit>& cls, size_t i) const {
 
 class cadical_ClauseIterator : public CaDiCaL::ClauseIterator {
  public:
-  cadical_ClauseIterator(FnOnClause& f) : fn{f} {}
+  cadical_ClauseIterator(FnOnClause& f, const cadicalSolver &s) : fn{f}, solver{s} {}
   bool clause(const std::vector<int>& icls) {
     cls.clear();
-    for (auto ilt : icls) cls.push_back(cadicalSolver::cadi2lit(ilt));
+    for (auto ilt : icls) cls.push_back(solver.cadi2lit(ilt));
     return fn.on_clause(cls);
   }
 
  private:
   FnOnClause& fn;
   vector<Lit> cls;
+  const cadicalSolver &solver;
 };
 
 class cadical_EX_ClauseIterator : public CaDiCaL::WitnessIterator {
@@ -263,18 +283,19 @@ class cadical_EX_ClauseIterator : public CaDiCaL::WitnessIterator {
   // need to be post-processed
 
  public:
-  cadical_EX_ClauseIterator(FnOnClause& f) : fn{f} {}
+  cadical_EX_ClauseIterator(FnOnClause& f, const cadicalSolver &s) : fn{f}, solver {s} {}
 
   bool witness(const std::vector<int>& icls,
-               [[maybe_unused]] const std::vector<int>& witness, uint64_t id = 0) {
+               [[maybe_unused]] const std::vector<int>& witness, int64_t id = 0) {
     cls.clear();
-    for (auto ilt : icls) cls.push_back(cadicalSolver::cadi2lit(ilt));
+    for (auto ilt : icls) cls.push_back(solver.cadi2lit(ilt));
     return fn.on_clause(cls);
   }
 
  private:
   FnOnClause& fn;
   vector<Lit> cls;
+  const cadicalSolver &solver;
 };
 
 bool cadicalSolver::reduce_clause_by_eqs_and_fixed_values(vector<Lit>& cls) {
@@ -286,6 +307,7 @@ bool cadicalSolver::reduce_clause_by_eqs_and_fixed_values(vector<Lit>& cls) {
   for (; i < cls.size(); ++i) {
     auto eq = eqLit(cls[i]);
     auto tval = fixedValue(eq);
+
     if (tval == l_True) {
       cls.clear();
       return false;
@@ -341,12 +363,12 @@ cadicalSolver::get_all_clauses() {
 }
 
 bool cadicalSolver::traverse_solver_clauses(FnOnClause& fn) const {
-  cadical_ClauseIterator ci{fn};
+  cadical_ClauseIterator ci(fn, *this);
   return traverse_clauses(ci);
 }
 
 bool cadicalSolver::traverse_extension_clauses(FnOnClause& fn) const {
-  cadical_EX_ClauseIterator ci{fn};
+  cadical_EX_ClauseIterator ci(fn, *this);
   return traverse_witnesses_forward(ci);
 }
 
@@ -354,23 +376,22 @@ bool cadicalSolver::traverse_extension_clauses(FnOnClause& fn) const {
 // variables, e.g., after solve.
 
 void cadicalSolver::updateFixed() {
-  if (n_internal_fixed() == n_ifixed) {
+  if (notified_units.empty()) {
     // nothing new was fixed in solver since last call.
     return;
   }
-  auto prev_fixed{fixed_lits.size()};
-  const vector<int>& ex_units = solver_units();
-  for (; n_ifixed < ex_units.size(); n_ifixed++) {
-    Lit fixedLit = cadi2lit(ex_units[n_ifixed]);
+  for (Lit fixedLit : notified_units) {
     if (var_fixed_vals[var(fixedLit)] == l_Undef) {
       fixed_lits.push_back(fixedLit);
       var_fixed_vals[var(fixedLit)] = sign(fixedLit) ? l_False : l_True;
     }
   }
 
-  if (params.verbosity > 2 && prev_fixed < fixed_lits.size())
-    cout << "c cadical found " << fixed_lits.size() - prev_fixed
+  if (params.verbosity > 2 && !notified_units.empty ())
+    cout << "c cadical found " << notified_units.size ()
          << " forced lits\n";
+  notified_units.clear ();
+
   // auto prev1_fixed{fixed_lits.size()};
 
   // Units_in_witnesses uw{this};
@@ -386,4 +407,70 @@ void cadicalSolver::updateFixed() {
 vector<Lit> cadicalSolver::getForced(int index) {
   updateFixed();
   return vector<Lit>(fixed_lits.begin() + index, fixed_lits.end());
+}
+
+void cadicalSolver::ensure_eq_map_large_enough (int lit) {
+  if (lit < 0)
+    lit = -lit;
+  const size_t old_size = eq_map.size ();
+  size_t new_size = old_size;
+  if (new_size > (size_t)lit)
+    return;
+  while ((size_t)lit >= new_size)
+    new_size *= 2;
+  assert (new_size > (size_t)lit);
+  eq_map.resize (new_size);
+  for (size_t k = old_size; k < new_size; ++k)
+    eq_map[k] = k;
+}
+
+void cadicalSolver::notify_equivalence (int litA, int litB) {
+  ensure_eq_map_large_enough (litA);
+  ensure_eq_map_large_enough (litB);
+
+  if (params.verbosity > 2)
+    cout << "c cadical found new equivalence " << litA << " = " << litB << "\n";
+  if (std::abs (litA) < std::abs (litB))
+    std::swap (litA, litB);
+  
+  if (litA < 0)
+    litA = -litA, litB = -litB;
+  assert ((size_t)std::abs(litA) < eq_map.size ());
+  assert (litA > 0);
+  eq_map[litA] = litB;
+
+  if (params.verbosity > 2)
+    cout << "c cadical found new equivalence " << litA << " = " << litB << "\n";
+}
+
+int cadicalSolver::eqLit (int l) {
+  bool negated = (l < 0);
+  int orig_l = l;
+  if (l < 0)
+    l = -l;
+  int e = l;
+  //bool show = (std::abs(l) == 30);
+  while ((size_t)e < eq_map.size() && eq_map[e] != e) {
+    //if (show) std::cout << "mapping " << orig_l << " to " << (negated ? -e : e) << "\n";
+    e = eq_map[e];
+    if (e < 0)
+      negated = !negated, e = -e;
+  }
+
+  e = (negated ? -e : e);
+  // compression
+  if (e != l && e != -l) {
+    // e_vlit(l) out of range ==> e == l, so this is safe
+    assert (l > std::abs (e));
+    assert (l != std::abs (e));
+    if (orig_l < 0)
+       eq_map[l] = -e;
+    else
+      eq_map[l] = e;
+  }
+  /*
+  if (e != l) {
+    std::cout << "translating " << orig_l << " to " << e << "\n";
+  }*/
+  return e;
 }

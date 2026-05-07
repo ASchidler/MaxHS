@@ -1,16 +1,16 @@
 
 
 
-#include "maxhs/ifaces/optimizer.h"
-#include "maxhs/utils/params.h"
+#include "../ifaces/optimizer.h"
+#include "../utils/params.h"
 #ifdef WITH_CPLEX
-#include "maxhs/ifaces/cplex.h"
+#include "../ifaces/cplex.h"
 #endif
 #ifdef WITH_SCIP
-#include "maxhs/ifaces/scip.h"
+#include "../ifaces/scip.h"
 #endif
 #ifdef WITH_SCIP_EXACT
-#include "maxhs/ifaces/scip_exact.h"
+#include "../ifaces/scip_exact.h"
 #endif
 
 

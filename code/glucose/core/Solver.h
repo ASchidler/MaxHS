@@ -29,14 +29,14 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 #ifndef Glucose_Solver_h
 #define Glucose_Solver_h
 
-#include "glucose/mtl/Vec.h"
-#include "glucose/mtl/Heap.h"
-#include "glucose/mtl/Alg.h"
-#include "glucose/mtl/IntMap.h"
-#include "glucose/utils/Options.h"
-#include "glucose/core/SolverTypes.h"
-#include "glucose/core/BoundedQueue.h"
-#include "glucose/core/Constants.h"
+#include "../mtl/Vec.h"
+#include "../mtl/Heap.h"
+#include "../mtl/Alg.h"
+#include "../mtl/IntMap.h"
+#include "../utils/Options.h"
+#include "../core/SolverTypes.h"
+#include "../core/BoundedQueue.h"
+#include "../core/Constants.h"
 
 
 namespace Glucose {

@@ -29,13 +29,13 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifdef GLUCOSE
 #include "glucose/utils/System.h"
 #else
-#include "minisat/utils/System.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/core/lslnssolver.h"
-#include "maxhs/core/wcnf.h"
-#include "maxhs/utils/options.h"
-#include "maxhs/utils/params.h"
+#include "../core/lslnssolver.h"
+#include "../core/wcnf.h"
+#include "../utils/options.h"
+#include "../utils/params.h"
 
 using std::cerr;
 using std::cout;

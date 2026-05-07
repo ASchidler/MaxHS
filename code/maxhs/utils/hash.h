@@ -28,12 +28,12 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <utility>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
+#include "../glucose/core/SolverTypes.h"
 #else
-#include "minisat/core/SolverTypes.h"
+#include "../minisat/core/SolverTypes.h"
 #endif
 
-#include "maxhs/utils/io.h"
+#include "../utils/io.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;

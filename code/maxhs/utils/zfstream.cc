@@ -19,8 +19,8 @@
 
 // Default constructor
 gzfilebuf::gzfilebuf()
-: file(NULL), io_mode(std::ios_base::openmode(0)), own_fd(false),
-  buffer(NULL), buffer_size(BIGBUFSIZE), own_buffer(true)
+: file(nullptr), io_mode(std::ios_base::openmode(0)), own_fd(false),
+  buffer(nullptr), buffer_size(BIGBUFSIZE), own_buffer(true)
 {
   // No buffers to start with
   this->disable_buffer();
@@ -31,7 +31,7 @@ gzfilebuf::~gzfilebuf()
 {
   // Sync output buffer and close only if responsible for file
   // (i.e. attached streams should be left open at this stage)
-  this->sync();
+  this->gzfilebuf::sync();
   if (own_fd)
     this->close();
   // Make sure internal buffer is deallocated
@@ -53,19 +53,19 @@ gzfilebuf::open(const char *name,
 {
   // Fail if file already open
   if (this->is_open())
-    return NULL;
+    return nullptr;
   // Don't support simultaneous read/write access (yet)
   if ((mode & std::ios_base::in) && (mode & std::ios_base::out))
-    return NULL;
+    return nullptr;
 
   // Build mode string for gzopen and check it [27.8.1.3.2]
   char char_mode[6] = "\0\0\0\0\0";
   if (!this->open_mode(mode, char_mode))
-    return NULL;
+    return nullptr;
 
   // Attempt to open file
-  if ((file = gzopen(name, char_mode)) == NULL)
-    return NULL;
+  if ((file = gzopen(name, char_mode)) == nullptr)
+    return nullptr;
 
   // On success, allocate internal buffer and set flags
   this->enable_buffer();
@@ -81,19 +81,19 @@ gzfilebuf::attach(int fd,
 {
   // Fail if file already open
   if (this->is_open())
-    return NULL;
+    return nullptr;
   // Don't support simultaneous read/write access (yet)
   if ((mode & std::ios_base::in) && (mode & std::ios_base::out))
-    return NULL;
+    return nullptr;
 
   // Build mode string for gzdopen and check it [27.8.1.3.2]
   char char_mode[6] = "\0\0\0\0\0";
   if (!this->open_mode(mode, char_mode))
-    return NULL;
+    return nullptr;
 
   // Attempt to attach to file
-  if ((file = gzdopen(fd, char_mode)) == NULL)
-    return NULL;
+  if ((file = gzdopen(fd, char_mode)) == nullptr)
+    return nullptr;
 
   // On success, allocate internal buffer and set flags
   this->enable_buffer();
@@ -108,16 +108,16 @@ gzfilebuf::close()
 {
   // Fail immediately if no file is open
   if (!this->is_open())
-    return NULL;
+    return nullptr;
   // Assume success
   gzfilebuf* retval = this;
   // Attempt to sync and close gzipped file
   if (this->sync() == -1)
-    retval = NULL;
+    retval = nullptr;
   if (gzclose(file) < 0)
-    retval = NULL;
+    retval = nullptr;
   // File is now gone anyway (postcondition [27.8.1.3.8])
-  file = NULL;
+  file = nullptr;
   own_fd = false;
   // Destroy internal buffer if it exists
   this->disable_buffer();
@@ -268,7 +268,7 @@ gzfilebuf::setbuf(char_type* p,
 {
   // First make sure stuff is sync'ed, for safety
   if (this->sync() == -1)
-    return NULL;
+    return nullptr;
   // If buffering is turned off on purpose via setbuf(0,0), still allocate one...
   // "Unbuffered" only really refers to put [27.8.1.4.10], while get needs at
   // least a buffer of size 1 (very inefficient though, therefore make it bigger?)
@@ -277,7 +277,7 @@ gzfilebuf::setbuf(char_type* p,
   {
     // Replace existing buffer (if any) with small internal buffer
     this->disable_buffer();
-    buffer = NULL;
+    buffer = nullptr;
     buffer_size = 0;
     own_buffer = true;
     this->enable_buffer();
@@ -298,7 +298,7 @@ gzfilebuf::setbuf(char_type* p,
 int
 gzfilebuf::sync()
 {
-  return traits_type::eq_int_type(this->overflow(), traits_type::eof()) ? -1 : 0;
+  return traits_type::eq_int_type(this->overflow(traits_type::eof()), traits_type::eof()) ? -1 : 0;
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -330,7 +330,7 @@ gzfilebuf::enable_buffer()
       buffer = new char_type[buffer_size];
       this->setg(buffer, buffer, buffer);
       // "Unbuffered" means no put buffer
-      this->setp(0, 0);
+      this->setp(nullptr, nullptr);
     }
   }
   else
@@ -353,9 +353,9 @@ gzfilebuf::disable_buffer()
     if (!this->pbase())
       buffer_size = 0;
     delete[] buffer;
-    buffer = NULL;
-    this->setg(0, 0, 0);
-    this->setp(0, 0);
+    buffer = nullptr;
+    this->setg(nullptr, nullptr, nullptr);
+    this->setp(nullptr, nullptr);
   }
   else
   {
@@ -364,7 +364,7 @@ gzfilebuf::disable_buffer()
     if (buffer)
       this->setp(buffer, buffer + buffer_size - 1);
     else
-      this->setp(0, 0);
+      this->setp(nullptr, nullptr);
   }
 }
 
@@ -372,13 +372,13 @@ gzfilebuf::disable_buffer()
 
 // Default constructor initializes stream buffer
 gzifstream::gzifstream()
-: std::istream(NULL), sb()
+: std::istream(nullptr), sb()
 { this->init(&sb); }
 
 // Initialize stream buffer and open file
 gzifstream::gzifstream(const char* name,
                        std::ios_base::openmode mode)
-: std::istream(NULL), sb()
+: std::istream(nullptr), sb()
 {
   this->init(&sb);
   this->open(name, mode);
@@ -387,7 +387,7 @@ gzifstream::gzifstream(const char* name,
 // Initialize stream buffer and attach to file
 gzifstream::gzifstream(int fd,
                        std::ios_base::openmode mode)
-: std::istream(NULL), sb()
+: std::istream(nullptr), sb()
 {
   this->init(&sb);
   this->attach(fd, mode);
@@ -427,13 +427,13 @@ gzifstream::close()
 
 // Default constructor initializes stream buffer
 gzofstream::gzofstream()
-: std::ostream(NULL), sb()
+: std::ostream(nullptr), sb()
 { this->init(&sb); }
 
 // Initialize stream buffer and open file
 gzofstream::gzofstream(const char* name,
                        std::ios_base::openmode mode)
-: std::ostream(NULL), sb()
+: std::ostream(nullptr), sb()
 {
   this->init(&sb);
   this->open(name, mode);
@@ -442,7 +442,7 @@ gzofstream::gzofstream(const char* name,
 // Initialize stream buffer and attach to file
 gzofstream::gzofstream(int fd,
                        std::ios_base::openmode mode)
-: std::ostream(NULL), sb()
+: std::ostream(nullptr), sb()
 {
   this->init(&sb);
   this->attach(fd, mode);

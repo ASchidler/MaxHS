@@ -7,7 +7,9 @@
 #include <unordered_set>
 #include <map>
 #include <set>
+#include <sstream>
 #include <stack>
+
 
 #include "preprocessor.hpp"
 #include "trace.hpp"
@@ -16,6 +18,7 @@
 #include "timer.hpp"
 #include "log.hpp"
 #include "AMSLEX.hpp"
+#include "satlikeinterface.hpp"
 
 #define F first
 #define S second
@@ -23,21 +26,82 @@
 using namespace std;
 namespace maxPreprocessor {
 
-Preprocessor::Preprocessor(const vector<vector<int> >& clauses, const vector<uint64_t>& weights, uint64_t topWeight) : pi(clauses, weights, topWeight), amsLex(pi) {
+void Preprocessor::init() {
 	originalVars = pi.vars;
 	originalClauses = pi.clauses.size();
 	BIGIt = 1;
-	BVEgate = true;
+	BVElocalGrow = 0;
+	BVEglobalGrow = 0;
 
-  BVEsortMaxFirst = false;
-  BVElocalGrow = 0;
-  BVEglobalGrow = 0;
+	redSatSolverCalls = 0;
+
+	bestCost = HARDWEIGHT;
 
 	doneUnhiding = false;
 	randGen.seed(123);
-	skipTechnique = 0;
-	rLog.weightRange = pi.getWeightSum();
+	flePos = 0;
+	fleActiveTechniques = 0;
+	rLog.weightRange = pi.getWeightSums();
 	rLog.initialWeightRange = rLog.weightRange;
+
+	trace.setNbObjectives(pi.objectives);
+
+	for (int i=0; i<pi.objectives; ++i) {
+		stats["original_weight_sum"+std::to_string(i)]=rLog.weightRange[i];
+	}
+	stats["original_clauses"]=pi.clauses.size();
+	stats["original_variables"]=pi.vars;
+}
+
+void Preprocessor::logProof(std::ostream& o, int debugLevel) {
+	if (pi.objectives > 1) {
+		cerr << "c proof logging not supported for multiobjective optimization\n";
+		return;
+	}
+	plogDebugLevel = debugLevel;
+	int pcl = 1;
+	if (debugLevel>=3) pcl = 2;
+	if (debugLevel>=5) pcl = 3;
+	plog = new ProofLogger(o, pi.vars, pcl);
+}
+
+Preprocessor::Preprocessor(const vector<vector<int> >& clauses, const vector<vector<uint64_t> >& weights, uint64_t topWeight)
+	: plog(nullptr), pi(clauses, weights, topWeight), satSolver(0), amsLex(pi) {
+		init();
+}
+Preprocessor::Preprocessor(const vector<vector<int> >& clauses, const vector<uint64_t>& weights, uint64_t topWeight)
+	: plog(nullptr), pi(clauses, weights, topWeight), satSolver(0), amsLex(pi) {
+		init();
+}
+Preprocessor::Preprocessor(const vector<vector<int> >& clauses, const vector<pair<uint64_t, uint64_t> >& weights, uint64_t topWeight)
+	: plog(nullptr), pi(clauses, weights, topWeight), satSolver(0), amsLex(pi) {
+		init();
+}
+
+
+void Preprocessor::prepareSatSolver(ProofLogger* plog) {
+	// For now use always glucose 3... and create it every time...
+	if (satSolver) {
+		delete satSolver;
+	}
+	satSolver = (SATSolver*) new Glucose3();
+	satSolver->setProofLogger(plog);
+
+	for (unsigned c = 0; c<pi.clauses.size(); ++c) {
+		if (pi.isClauseRemoved(c)) continue;
+		if (!pi.clauses[c].isHard()) continue;
+
+		satSolver->addClause(pi.clauses[c].lit);
+	}
+}
+
+void Preprocessor::plogLogState() {
+	if (!plog) return;
+	for (int i=0; i<(int)pi.clauses.size(); ++i) {
+		if (pi.isClauseRemoved(i)) continue;
+		plog->clause_check(i, pi.clauses[i].lit);
+	}
+	plog->log_current_objective();
 }
 
 bool Preprocessor::isTautology(const Clause& clause) const {
@@ -50,240 +114,345 @@ bool Preprocessor::isTautology(const Clause& clause) const {
 }
 
 // Returns number of clauses removed
-int Preprocessor::setVariable(int var, bool value) {
+int Preprocessor::setVariable(int lit, int vid) {
+	if (plog && plogDebugLevel>=1) plog->comment("setVariable(", lit, " [=", plog->gl(lit), "], ", vid, ")");
+	int nlit = litNegation(lit);
+	int var = litVariable(lit);
+
+	if (plog && pi.isLabelVar(var)) {
+		// when hardening label variables, update the objective function first
+		if (pi.isLitLabel(lit)) {
+			int c = pi.litClauses[lit][0];
+			if (!plog->is_clause_deleted(c)) plog->soft_clause_satisfied(c);
+		} else {
+			int c = pi.litClauses[litNegation(lit)][0];
+			if (!plog->is_clause_deleted(c)) plog->soft_clause_falsified(c);
+		}
+	}
+
 	int removed = 0;
-	trace.setVar(var, value);
-	vector<int>& satClauses = (value == true) ? pi.litClauses[posLit(var)] : pi.litClauses[negLit(var)];
-	vector<int>& notSatClauses = (value == true) ? pi.litClauses[negLit(var)] : pi.litClauses[posLit(var)];
+	trace.setVar(var, litValue(lit));
+	vector<int>& satClauses = pi.litClauses[lit];
+	vector<int>& notSatClauses = pi.litClauses[nlit];
+
+	if (plog && vid==-1) {
+		for (int c : satClauses) {
+			if (!plog->is_clause_deleted(c) && pi.clauses[c].lit.size()==1 && pi.clauses[c].isHard()) {
+				vid = plog->get_vid(c);
+				break;
+			}
+		}
+	}
+	for (int c : notSatClauses) {
+		pi.removeLiteralFromClause(nlit, c);
+		if (plog && !plog->is_clause_deleted(c)) {
+			if (vid == -1) plog->clause_updated(c, pi.clauses[c].lit);
+			else           plog->unit_strengthen(c, vid);
+		}
+	}
+	int lc = -1;
 	for (int c : satClauses) {
+		if (plog && !plog->is_clause_deleted(c)) {
+			// removeDuplicateClauses may have logged removal of some clauses to the proof even if they still exists in maxpre database
+			// thus the check plog->is_clause_deleted(c) here
+			if (lc==-1 && pi.clauses[c].lit.size()==1 && pi.clauses[c].isHard()) lc = c;
+			else plog->delete_red_clause(c);
+		}
 		pi.removeClause(c);
 		removed++;
 	}
-	for (int c : notSatClauses) {
-		if (value == true) pi.removeLiteralFromClause(negLit(var), c);
-		else pi.removeLiteralFromClause(posLit(var), c);
-	}
+	if (plog && lc!=-1) plog->delete_red_clause(lc, lit);
+	if (plog && plogDebugLevel>=1) plog->comment("setVariable finished, ", removed, " satisfied clauses	 removed");
 	return removed;
 }
 
 // This is called only in the beginning since no tautologies are added
 void Preprocessor::removeTautologies() {
+	if (plog && plogDebugLevel>=1) plog->comment("removeTautologies");
 	int found = 0;
-	
+
 	for (unsigned i = 0; i < pi.clauses.size(); i++) {
 		if (isTautology(pi.clauses[i])) {
 			found++;
 			pi.removeClause(i);
+			if (plog) {
+				if (pi.clauses[i].isHard()) plog->delete_red_clause(i);
+				else                        plog->delete_red_clause(i);
+			}
 		}
 	}
-	
+
 	log(found, " tautologies removed");
+	if (plog && plogDebugLevel>=1) plog->comment("removeTautologies finished, ", found, " tautologies removed");
 }
 
-int Preprocessor::eliminateReduntantLabels() {
-	map<int64_t, map<int, vector<int> > > labels;
-	vector<int> ls;
-	for (int var = 0; var < pi.vars; var++) {
-		if (pi.isLabel[var]) {
-			if (pi.isLabel[var] == VAR_TRUE) {
-				if (pi.litClauses[negLit(var)].size() == 1) {
-					int c = pi.litClauses[negLit(var)][0];
-					for (int lit : pi.clauses[c].lit) {
-						labels[pi.labelWeight(var)][lit].push_back(posLit(var));
-					}
-					ls.push_back(posLit(var));
-				}
-			}
-			else {
-				if (pi.litClauses[posLit(var)].size() == 1) {
-					int c = pi.litClauses[posLit(var)][0];
-					for (int lit : pi.clauses[c].lit) {
-						labels[pi.labelWeight(var)][lit].push_back(negLit(var));
-					}
-					ls.push_back(negLit(var));
-				}
-			}
-		}
-	}
-	vector<int> matched(pi.vars);
+int Preprocessor::eliminateRedundantLabels() {
+	if (plog && plogDebugLevel>=1) plog->comment("eliminateRedundantLabels");
 	int fnd = 0;
-	//priorize matching ternary clauses
-	for (int lb : ls) {
-		if (matched[litVariable(lb)]) continue;
-		int c = pi.litClauses[litNegation(lb)][0];
-		if (pi.clauses[c].lit.size() != 3) continue;
-		vector<int> lits;
-		for (int lit : pi.clauses[c].lit) {
-			if (!pi.isLabel[litVariable(lit)]) lits.push_back(litNegation(lit));
-		}
-		if (lits.size() != 2) continue;
-		int tl = lits[0];
-		if (pi.litClauses[lits[1]].size() < pi.litClauses[tl].size()) tl = lits[1];
-		for (int c2 : pi.litClauses[tl]) {
-			if (pi.clauses[c2].lit.size() != 3) continue;
-			int lb2 = -1;
-			vector<int> lits2;
-			for (int lit : pi.clauses[c2].lit) {
-				if (!pi.isLabel[litVariable(lit)]) lits2.push_back(lit);
-				else lb2 = litNegation(lit);
-			}
-			if (lits2.size() != 2) continue;
-			if (lb2 == -1) continue;
-			if (lb2 == lb) continue;
-			if (pi.labelWeight(litVariable(lb)) != pi.labelWeight(litVariable(lb2))) continue;
-			if (matched[litVariable(lb2)]) continue;
-			if (pi.litClauses[litNegation(lb2)].size() > 1) continue;
-			if ((lits[0] == lits2[0] && lits[1] == lits2[1]) || (lits[1] == lits2[0] && lits[0] == lits2[1])) {
-				fnd++;
-				matched[litVariable(lb)] = 1;
-				matched[litVariable(lb2)] = 1;
-				pi.removeLiteralFromClause(litNegation(lb2), c2);
-				pi.addLiteralToClause(litNegation(lb), c2);
-				pi.removeClause(pi.litClauses[lb2][0]);
-				assert(pi.isVarRemoved(litVariable(lb2)));
-				trace.labelEliminate(lb, lb2, lits2[0]);
-				trace.setVar(litVariable(lb2), litValue(lb2));
-				pi.isLabel[litVariable(lb2)] = VAR_UNDEFINED;
-				break;
+
+	for (int objective=0; objective<pi.objectives; ++objective) {
+		map<int64_t, map<int, vector<int> > > labels;
+		vector<int> ls;
+		for (int var = 0; var < pi.vars; var++) {
+			if (pi.labelIndexMask(var) == (1<<objective)) {
+				if (pi.labelPolarity(var, objective) == VAR_TRUE) {
+					if (pi.litClauses[posLit(var)].size() == 1 && pi.litClauses[negLit(var)].size() == 1) {
+						int c = pi.litClauses[negLit(var)][0];
+						for (int lit : pi.clauses[c].lit) {
+							labels[pi.labelWeight(var, objective)][lit].push_back(posLit(var));
+						}
+						ls.push_back(posLit(var));
+					}
+				}
+				else {
+					if (pi.litClauses[negLit(var)].size() == 1 && pi.litClauses[posLit(var)].size() == 1) {
+						int c = pi.litClauses[posLit(var)][0];
+						for (int lit : pi.clauses[c].lit) {
+							labels[pi.labelWeight(var, objective)][lit].push_back(negLit(var));
+						}
+						ls.push_back(negLit(var));
+					}
+				}
 			}
 		}
-	}
-	//match greedily
-	for (unsigned i = 0; i < ls.size(); i++) {
-		if (matched[litVariable(ls[i])]) continue;
-		int c1 = pi.litClauses[litNegation(ls[i])][0];
-		for (int lit : pi.clauses[c1].lit) {
-			if (pi.isLabel[litVariable(lit)]) continue;
-			for (int l2 : labels[pi.labelWeight(litVariable(ls[i]))][litNegation(lit)]) {
-				if (matched[litVariable(l2)]) continue;
-				int c2 = pi.litClauses[litNegation(l2)][0];
-				bool taut = false;
-				int tautli = 0;
-				unsigned j2 = 0;
-				for (unsigned j = 0; j < pi.clauses[c1].lit.size(); j++) {
-					while (j2 < pi.clauses[c2].lit.size() && pi.clauses[c2].lit[j2] < pi.clauses[c1].lit[j]) {
-						if (pi.clauses[c2].lit[j2] == litNegation(pi.clauses[c1].lit[j])) {
+		vector<int> matched(pi.vars);
+		//priorize matching ternary clauses
+		for (int lb : ls) {
+			if (matched[litVariable(lb)]) continue;
+			int c = pi.litClauses[litNegation(lb)][0];
+			if (pi.clauses[c].lit.size() != 3) continue;
+			vector<int> lits;
+			for (int lit : pi.clauses[c].lit) {
+				if (!pi.isLabelVar(litVariable(lit))) lits.push_back(litNegation(lit));
+			}
+			if (lits.size() != 2) continue;
+			int tl = lits[0];
+			if (pi.litClauses[lits[1]].size() < pi.litClauses[tl].size()) tl = lits[1];
+			for (int c2 : pi.litClauses[tl]) {
+				if (pi.clauses[c2].lit.size() != 3) continue;
+				int lb2 = -1;
+				vector<int> lits2;
+				for (int lit : pi.clauses[c2].lit) {
+					if (!pi.isLabelVar(litVariable(lit))) lits2.push_back(lit);
+					else if (pi.labelIndexMask(litVariable(lit)) != (1<<objective)) break;
+					else lb2 = litNegation(lit);
+				}
+				if (lits2.size() != 2) continue;
+				if (lb2 == -1) continue;
+				if (lb2 == lb) continue;
+				if (pi.labelWeight(litVariable(lb), objective) != pi.labelWeight(litVariable(lb2), objective)) continue;
+				if (matched[litVariable(lb2)]) continue;
+				if (pi.litClauses[litNegation(lb2)].size() > 1) continue;
+				if (pi.litClauses[lb2].size() > 1) continue;
+				if ((lits[0] == lits2[0] && lits[1] == lits2[1]) || (lits[1] == lits2[0] && lits[0] == lits2[1])) {
+					fnd++;
+					matched[litVariable(lb)] = 1;
+					matched[litVariable(lb2)] = 1;
+					pi.removeLiteralFromClause(litNegation(lb), c);
+					pi.addLiteralToClause(litNegation(lb2), c);
+					if (plog) plog->labels_matched(pi.clauses[c].lit, pi.clauses[c2].lit, c, c2, pi.litClauses[lb][0], pi.litClauses[lb2][0], litNegation(lits2[0]));
+					pi.removeClause(pi.litClauses[lb][0]);
+					assert(pi.isVarRemoved(litVariable(lb)));
+					trace.labelEliminate(lb2, lb, litNegation(lits2[0]));
+					trace.setVar(litVariable(lb), litValue(lb));
+					pi.unLabel(litVariable(lb), objective);
+					break;
+				}
+			}
+		}
+		//match greedily
+		for (unsigned i = 0; i < ls.size(); i++) {
+			if (matched[litVariable(ls[i])]) continue;
+			int c1 = pi.litClauses[litNegation(ls[i])][0];
+			for (int lit : pi.clauses[c1].lit) {
+				if (lit == litNegation(ls[i])) continue;
+				for (int l2 : labels[pi.labelWeight(litVariable(ls[i]), objective)][litNegation(lit)]) {
+					if (matched[litVariable(l2)]) continue;
+					int c2 = pi.litClauses[litNegation(l2)][0];
+					bool taut = false;
+					int tautli = 0;
+					unsigned j2 = 0;
+					for (unsigned j = 0; j < pi.clauses[c1].lit.size(); j++) {
+						while (j2 < pi.clauses[c2].lit.size() && pi.clauses[c2].lit[j2] < pi.clauses[c1].lit[j]) {
+							if (pi.clauses[c2].lit[j2] == litNegation(pi.clauses[c1].lit[j])) {
+								tautli = pi.clauses[c2].lit[j2];
+								taut = true;
+							}
+							j2++;
+						}
+						if (j2 < pi.clauses[c2].lit.size() && pi.clauses[c2].lit[j2] == litNegation(pi.clauses[c1].lit[j])) {
 							tautli = pi.clauses[c2].lit[j2];
 							taut = true;
 						}
-						j2++;
+						if (taut) break;
 					}
-					if (j2 < pi.clauses[c2].lit.size() && pi.clauses[c2].lit[j2] == litNegation(pi.clauses[c1].lit[j])) {
-						tautli = pi.clauses[c2].lit[j2];
-						taut = true;
-					}
-					if (taut) break;
+					assert(taut == true);
+					fnd++;
+					matched[litVariable(ls[i])] = 1;
+					matched[litVariable(l2)] = 1;
+					pi.removeLiteralFromClause(litNegation(l2), c2);
+					pi.addLiteralToClause(litNegation(ls[i]), c2);
+					if (plog) plog->labels_matched(pi.clauses[c2].lit, pi.clauses[c1].lit, c2, c1, pi.litClauses[l2][0], pi.litClauses[ls[i]][0], tautli);
+					pi.removeClause(pi.litClauses[l2][0]);
+					assert(pi.isVarRemoved(litVariable(l2)));
+					trace.labelEliminate(ls[i], l2, tautli);
+					trace.setVar(litVariable(l2), litValue(l2));
+					pi.unLabel(litVariable(l2), objective);
+					break;
 				}
-				assert(taut == true);
-				fnd++;
-				matched[litVariable(ls[i])] = 1;
-				matched[litVariable(l2)] = 1;
-				pi.removeLiteralFromClause(litNegation(l2), c2);
-				pi.addLiteralToClause(litNegation(ls[i]), c2);
-				pi.removeClause(pi.litClauses[l2][0]);
-				assert(pi.isVarRemoved(litVariable(l2)));
-				trace.labelEliminate(ls[i], l2, tautli);
-				trace.setVar(litVariable(l2), litValue(l2));
-				pi.isLabel[litVariable(l2)] = VAR_UNDEFINED;
-				break;
+				if (matched[litVariable(ls[i])]) break;
 			}
-			if (matched[litVariable(ls[i])]) break;
 		}
 	}
+	if (plog && plogDebugLevel>=1) plog->comment("eliminateRedundantLabels finished ", fnd, " redundant labels removed");
 	return fnd;
 }
 
 // This is called only in the beginning
 void Preprocessor::identifyLabels() {
+	if (plog && plogDebugLevel>=1) plog->comment("start identifyLabels");
 	int found = 0;
-	
-	// Find literals that occur in only 1 clause and their negation occurs only in hard clauses
+	int eliminated = 0;
+
 	for (int lit = 0; lit < pi.vars*2; lit++) {
-		if (pi.litClauses[lit].size() == 1 && !pi.clauses[pi.litClauses[lit][0]].isHard() && pi.clauses[pi.litClauses[lit][0]].lit.size() == 1) {
-			bool f = false;
-			for (int c : pi.litClauses[litNegation(lit)]) {
-				if (!pi.clauses[c].isHard()) {
+		bool f = false;
+		vector<int> toRemove;
+		for (unsigned i=0; i<pi.litClauses[lit].size(); ++i) {
+			int c=pi.litClauses[lit][i];
+			if (!pi.clauses[c].isHard() && pi.clauses[c].lit.size() == 1) {
+				if (!f) {
+					f = true;
+					swap(pi.litClauses[lit][i], pi.litClauses[lit][0]);
+				} else {
+					pi.pourAllWeight(c, pi.litClauses[lit][0]);
+					toRemove.push_back(c);
+					if (plog) plog->substitute_soft_clause(c, pi.litClauses[lit][0]);
+				}
+			}
+		}
+		if (!f) continue;
+		// check unit negations...
+		f = false;
+		for (int c : pi.litClauses[litNegation(lit)]) {
+			if (!pi.clauses[c].isHard() && pi.clauses[c].lit.size() == 1) {
+				trace.removeWeight(pi.substractWeights(c, pi.litClauses[lit][0]));
+
+				if (plog) plog->contradictory_soft_clauses(c, pi.litClauses[lit][0], lit);
+
+				if (pi.clauses[c].isWeightless()) {
+					toRemove.push_back(c);
+				}
+
+				if (pi.clauses[pi.litClauses[lit][0]].isWeightless()) {
+					toRemove.push_back(pi.litClauses[lit][0]);
 					f = true;
 					break;
 				}
 			}
-			if (!f) {
-				if (litValue(lit) == true) {
-					pi.isLabel[litVariable(lit)] = VAR_TRUE;
+		}
+
+		eliminated += toRemove.size();
+		for (int c : toRemove) {
+			pi.removeClause(c);
+		}
+		if (f) continue;
+
+		if (litValue(lit) == true) {
+			for (int objective=0; objective<pi.objectives; ++objective) {
+				if (pi.clauses[pi.litClauses[lit][0]].weight(objective)) {
+					pi.mkLabel(litVariable(lit), objective, VAR_TRUE);
+					if (plog) plog->make_objective_variable(lit, pi.litClauses[lit][0]);
 				}
-				else {
-					pi.isLabel[litVariable(lit)] = VAR_FALSE;
+			}
+		} else {
+			for (int objective=0; objective<pi.objectives; ++objective) {
+				if (pi.clauses[pi.litClauses[lit][0]].weight(objective)) {
+					pi.mkLabel(litVariable(lit), objective, VAR_FALSE);
+					if (plog) plog->make_objective_variable(lit, pi.litClauses[lit][0]);
 				}
-				found++;
 			}
 		}
+		found++;
 	}
-	
+
 	log(found, " labels identified");
+	log(eliminated, " soft unit clauses eliminated");
+	if (plog && plogDebugLevel>=1) plog->comment("identifyLabels finished ", found, " labels identified, ", eliminated, " soft unit clauses eliminated");
 }
 
 // This is called only in the beginning
 void Preprocessor::createLabels() {
+	if (plog && plogDebugLevel>=1) plog->comment("start createLabels");
 	int added = 0;
-	
+
 	// Create labels for every soft clause that does not have a label yet
 	for (unsigned i = 0; i < pi.clauses.size(); i++) {
-		if (!pi.clauses[i].isHard() && !pi.isClauseRemoved(i)) {
-			bool f = false;
-			for (int lit : pi.clauses[i].lit) {
-				if (pi.isLabel[litVariable(lit)]) {
-					f = true;
-					break;
-				}
+		if (!pi.clauses[i].isHard() && !pi.isClauseRemoved(i) && !pi.isLabelClause(i)) {
+			int nv = pi.addVar();
+			if (plog) plog->set_blocking_lit(i, posLit(nv), pi.clauses.size());
+			pi.addLiteralToClause(negLit(nv), i);
+			pi.addClause({posLit(nv)}, pi.clauses[i].weights);
+			for (int objective=0; objective<pi.objectives; ++objective) {
+				if (pi.clauses[i].weight(objective))
+					pi.mkLabel(nv, objective, VAR_TRUE);
 			}
-			if (!f) {
-				int nv = pi.addVar();
-				pi.addLiteralToClause(posLit(nv), i);
-				pi.addClause({negLit(nv)}, pi.clauses[i].weight);
-				pi.isLabel[nv] = VAR_FALSE;
-				pi.clauses[i].weight = HARDWEIGHT;
-				added++;
-			}
+			pi.clauses[i].makeHard();
+			added++;
 		}
 	}
-	
+
 	log(added, " labels added");
+	if (plog && plogDebugLevel>=1) plog->comment("createLabels finished, ", added, " labels added");
 }
 
 int Preprocessor::removeEmptyClauses() {
+	if (plog && plogDebugLevel>=1) plog->comment("start removeEmptyClauses");
 	int removed = 0;
 	vector<int> src;
 	for (unsigned i = 0; i < pi.clauses.size(); i++) {
 		if (!pi.isClauseRemoved(i)) {
 			if (pi.clauses[i].lit.size() == 0) {
 				if (pi.clauses[i].isHard()) {
-					
-				}
-				else {
+					// UNSAT
+					src.clear();
+					for (unsigned j = 0; j < pi.clauses.size(); ++j) {
+						if (i==j || pi.isClauseRemoved(j)) continue;
+						if (pi.clauses[j].lit.size() == 0 && !pi.clauses[j].isHard()) {
+							// this is done here because of prooflogging;
+							// weight removal is already logged in the proof, thus keep proof and prepro instance synced
+							trace.removeWeight(pi.clauses[j].weights);
+						}
+						if (plog) plog->delete_red_clause(j);
+						pi.removeClause(j);
+						removed++;
+					}
+					break;
+				}	else {
 					src.push_back(i);
 				}
 			}
 		}
 	}
 	for (int c : src) {
-		trace.removeWeight(pi.clauses[c].weight);
+		if (plog && !pi.isLabelClause(c)) plog->delete_unsat_clause(c);
+		trace.removeWeight(pi.clauses[c].weights);
 		pi.removeClause(c);
 		removed++;
 	}
 	log(removed, " empty clauses removed");
+	if (plog && plogDebugLevel>=1) plog->comment("removeEmptyClauses finished, ", removed, " empty clauses removed");
 	return removed;
 }
 
 int Preprocessor::tryUP(int lit) {
 	for (int c : pi.litClauses[lit]) {
 		if (pi.clauses[c].lit.size() == 1 && pi.clauses[c].isHard()) {
-			if (pi.isLabel[litVariable(lit)] != VAR_UNDEFINED) {
+			if (pi.isLabelVar(litVariable(lit))) {
 				rLog.removeLabel(1);
-			}
-			else {
+			}	else {
 				rLog.removeVariable(1);
 			}
-			int rmClauses = setVariable(litVariable(lit), litValue(lit));
+			int rmClauses = setVariable(lit);
 			rLog.removeClause(rmClauses);
 			return rmClauses;
 		}
@@ -296,13 +465,12 @@ int Preprocessor::tryUPAll() {
 	for (unsigned c = 0; c < pi.clauses.size(); c++) {
 		if (pi.clauses[c].lit.size() == 1 && pi.clauses[c].isHard() && !pi.isClauseRemoved(c)) {
 			int lit = pi.clauses[c].lit[0];
-			if (pi.isLabel[litVariable(lit)] != VAR_UNDEFINED) {
+			if (pi.isLabelVar(litVariable(lit))) {
 				rLog.removeLabel(1);
-			}
-			else {
+			}	else {
 				rLog.removeVariable(1);
 			}
-			int rmClauses = setVariable(litVariable(lit), litValue(lit));
+			int rmClauses = setVariable(lit);
 			rLog.removeClause(rmClauses);
 			removed += rmClauses;
 			if (!rLog.requestTime(Log::Technique::UP)) break;
@@ -318,6 +486,7 @@ int Preprocessor::doUP() {
 		rLog.stopTechnique(Log::Technique::UP);
 		return 0;
 	}
+	if (plog && plogDebugLevel>=1) plog->comment("start UP");
 	vector<int> checkLit = pi.tl.getTouchedLiterals("UP");
 	if ((int)checkLit.size() > pi.vars) {
 		removed = tryUPAll();
@@ -328,9 +497,15 @@ int Preprocessor::doUP() {
 			removed += tryUP(lit);
 		}
 	}
-	
+
 	log(removed, " clauses removed by UP");
 	rLog.stopTechnique(Log::Technique::UP);
+
+	if (plog && plogDebugLevel>=1) {
+		plog->comment("UP finished, ", removed, " clauses removed");
+		if (plogDebugLevel>=4) plogLogState();
+	}
+
 	return removed;
 }
 
@@ -342,7 +517,49 @@ void Preprocessor::doUP2() {
 	rLog.stopTechnique(Log::Technique::UP);
 }
 
+int Preprocessor::removeDuplicateClauses(vector<pair<uint64_t, int> >& has) {
+	int removed = 0;
+	sort(has.begin(), has.end());
+	bool hard = false;
+	vector<int> toRemove;
+	for (unsigned i = 1; i < has.size(); i++) {
+		if (has[i].F != has[i - 1].F) {
+			hard = false;
+			continue;
+		}
+		if (pi.clauses[has[i].S].lit != pi.clauses[has[i - 1].S].lit) {
+			hard = false;
+			continue;
+		}
+
+		if (hard || pi.clauses[has[i-1].S].isHard()) {
+			hard = true;
+			toRemove.push_back(has[i].S);
+			if (plog && !pi.isLabelClause(has[i].S)) plog->delete_red_clause(has[i].S);
+		} else if (pi.clauses[has[i].S].isHard()) {
+			hard = true;
+			toRemove.push_back(has[i-1].S);
+			if (plog) plog->delete_red_clause(has[i-1].S);
+		} else {
+			pi.pourAllWeight(has[i-1].S, has[i].S);
+			toRemove.push_back(has[i-1].S);
+			if (plog) plog->substitute_soft_clause(has[i-1].S, has[i].S);
+		}
+	}
+	for (int c : toRemove) assert(!pi.isClauseRemoved(c));
+	for (int c : toRemove) {
+		if (pi.isLabelClause(c)) { // since after labelling there are no duplicate softs, this implies we have a unit hard clause and we can harden it
+			removed += setVariable(pi.clauses[c].lit[0]);
+		} else if (!pi.isClauseRemoved(c)) { // hardening can remove some clauses marked as to remove...
+			removed++;
+			pi.removeClause(c);
+		}
+	}
+	return removed;
+}
+
 int Preprocessor::removeDuplicateClauses() {
+	if (plog && plogDebugLevel>=1) plog->comment("removeDuplicateClauses");
 	int removed = 0;
 	vector<int> checkLit = pi.tl.getModLiterals("DPCLRM");
 	vector<pair<uint64_t, int> > has;
@@ -351,37 +568,12 @@ int Preprocessor::removeDuplicateClauses() {
 			if (!pi.isClauseRemoved(c)) {
 				if (pi.clauses[c].lit.size() == 0) {
 					if (!pi.clauses[c].isHard()) {
-						trace.removeWeight(pi.clauses[c].weight);
+						if (plog) plog->delete_unsat_clause(c);
+						trace.removeWeight(pi.clauses[c].weights);
 						pi.removeClause(c);
 					}
 				}
 				else {
-					if (pi.clauses[c].isHard()) {
-						uint64_t h = 0;
-						for (int l : pi.clauses[c].lit) {
-							h *= polyHashMul;
-							h += (uint64_t)(l + 1);
-						}
-						has.push_back({h, c});
-					}
-				}
-			}
-		}
-		sort(has.begin(), has.end());
-		for (unsigned i = 1; i < has.size(); i++) {
-			if (has[i].F == has[i - 1].F) {
-				if (pi.clauses[has[i].S].lit == pi.clauses[has[i - 1].S].lit) {
-					pi.removeClause(has[i].S);
-					removed++;
-				}
-			}
-		}
-	}
-	else {
-		for (int lit : checkLit) {
-			has.clear();
-			for (int c : pi.litClauses[lit]) {
-				if (pi.clauses[c].isHard()) {
 					uint64_t h = 0;
 					for (int l : pi.clauses[c].lit) {
 						h *= polyHashMul;
@@ -390,94 +582,117 @@ int Preprocessor::removeDuplicateClauses() {
 					has.push_back({h, c});
 				}
 			}
-			sort(has.begin(), has.end());
-			for (unsigned i = 1; i < has.size(); i++) {
-				if (has[i].F == has[i - 1].F) {
-					if (pi.clauses[has[i].S].lit == pi.clauses[has[i - 1].S].lit) {
-						pi.removeClause(has[i].S);
-						removed++;
-					}
+		}
+		removed+=removeDuplicateClauses(has);
+	}
+	else {
+		for (int lit : checkLit) {
+			has.clear();
+			for (int c : pi.litClauses[lit]) {
+				uint64_t h = 0;
+				for (int l : pi.clauses[c].lit) {
+					h *= polyHashMul;
+					h += (uint64_t)(l + 1);
 				}
+				has.push_back({h, c});
 			}
+			sort(has.begin(), has.end());
+			removed+=removeDuplicateClauses(has);
 		}
 	}
+	if (plog && plogDebugLevel>=1) plog->comment("removeDuplicateClauses finished, ", removed, " duplicate clauses removed");
 	return removed;
 }
 
-#include "SE.cpp_source"
-#include "BVE.cpp_source"
-#include "SSR.cpp_source"
-#include "BCE.cpp_source"
-#include "SLE.cpp_source"
-#include "BCR.cpp_source"
-#include "SIE.cpp_source"
-#include "BIG.cpp_source"
-#include "BVA.cpp_source"
-#include "GSLE.cpp_source"
-#include "FLP.cpp_source"
-#include "LS.cpp_source"
+#include "modelsearch.cpp"
 
-PreprocessedInstance Preprocessor::getPreprocessedInstance() {
+#include "SE.cpp"
+#include "BVE.cpp"
+#include "SSR.cpp"
+#include "BCE.cpp"
+#include "SLE.cpp"
+#include "BCR.cpp"
+#include "SIE.cpp"
+#include "BIG.cpp"
+#include "BVA.cpp"
+#include "GSLE.cpp"
+#include "FLP.cpp"
+#include "LS.cpp"
+#include "AM1.cpp"
+#include "TMS.cpp"
+#include "RED.cpp"
+#include "HARD.cpp"
+#include "FLE.cpp"
+
+PreprocessedInstance Preprocessor::getPreprocessedInstance(bool addRemovedWeight, bool sortLabelsFrequency) {
 	PreprocessedInstance ret;
+
+
 	for (unsigned i = 0; i < pi.clauses.size(); i++) {
 		if (!pi.isClauseRemoved(i) && pi.clauses[i].isHard()) {
 			ret.clauses.push_back(pi.clauses[i].lit);
-			ret.weights.push_back(pi.clauses[i].weight);
+			if (pi.objectives>1) ret.weightsv.push_back({});
+			else                 ret.weights.push_back(HARDWEIGHT);
+			ret.clause_cids.push_back(i);
 		}
 	}
 	for (int var = 0; var < pi.vars; var++) {
-		if (pi.isLabel[var] == VAR_TRUE && !pi.isVarRemoved(var)) {
-			assert(pi.litClauses[posLit(var)].size() == 1);
-		}
-		if (pi.isLabel[var] == VAR_FALSE && !pi.isVarRemoved(var)) {
-			assert(pi.litClauses[negLit(var)].size() == 1);
-		}
 		if (pi.litClauses[posLit(var)].size() > 0 || pi.litClauses[negLit(var)].size() > 0) {
-			if (pi.isLabel[var] == VAR_TRUE) {
-				if (pi.litClauses[negLit(var)].size() == 0) {
-					trace.setVar(var, true);
-				}
-				else {
-					assert(pi.litClauses[posLit(var)].size() == 1);
+			if (pi.litClauses[negLit(var)].size() == 0) {
+				trace.setVar(var, true);
+				if (plog && (pi.isLitLabel(posLit(var)))) plog->delete_red_clause(pi.litClauses[posLit(var)][0], posLit(var));
+			} else if (pi.litClauses[posLit(var)].size() == 0) {
+				trace.setVar(var, false);
+				if (plog && (pi.isLitLabel(negLit(var)))) plog->delete_red_clause(pi.litClauses[negLit(var)][0], negLit(var));
+			} else {
+				if (pi.isLitLabel(posLit(var))) {
 					assert(pi.clauses[pi.litClauses[posLit(var)][0]].lit.size() == 1);
 					assert(!pi.clauses[pi.litClauses[posLit(var)][0]].isHard());
-					ret.labels.push_back({posLit(var), pi.clauses[pi.litClauses[posLit(var)][0]].weight});
+					ret.labels.push_back({posLit(var), pi.clauses[pi.litClauses[posLit(var)][0]].weights});
 				}
-			}
-			else if(pi.isLabel[var] == VAR_FALSE) {
-				if (pi.litClauses[posLit(var)].size() == 0) {
-					trace.setVar(var, false);
-				}
-				else {
-					assert(pi.litClauses[negLit(var)].size() == 1);
+				if (pi.isLitLabel(negLit(var))) {
 					assert(pi.clauses[pi.litClauses[negLit(var)][0]].lit.size() == 1);
 					assert(!pi.clauses[pi.litClauses[negLit(var)][0]].isHard());
-					ret.labels.push_back({negLit(var), pi.clauses[pi.litClauses[negLit(var)][0]].weight});
+					ret.labels.push_back({negLit(var), pi.clauses[pi.litClauses[negLit(var)][0]].weights});
 				}
 			}
 		}
 	}
-	if (trace.removedWeight > 0) {
-		int nVar = pi.getExcessVar();
-		ret.labels.push_back({negLit(nVar), trace.removedWeight});
-		ret.clauses.push_back({posLit(nVar)});
-		ret.weights.push_back(HARDWEIGHT);
+	bool hasRemovedWeight = 0;
+	for (auto w : trace.removedWeight) if (w) hasRemovedWeight=1;
+
+	if (addRemovedWeight && hasRemovedWeight) {
+	 	int nVar = pi.getExcessVar();
+	 	ret.labels.push_back({negLit(nVar), trace.removedWeight});
+	 	ret.clauses.push_back({posLit(nVar)});
+	 	if (pi.objectives>1) ret.weightsv.push_back({});
+	 	else                 ret.weights.push_back(HARDWEIGHT);
+		if (plog) {
+			ret.clause_cids.push_back(pi.clauses.size());
+			plog->map_clause(pi.clauses.size(), plog->add_red_clause_({posLit(nVar)}, posLit(nVar), 1), 1);
+			plog->map_unit_soft(pi.clauses.size()+1, negLit(nVar));
+			plog->obju_remove_constant(pi.clauses.size()+1);
+		}
 	}
-	auto cmp = [&](pair<int, uint64_t> a, pair<int, uint64_t> b) {
-		if (litVariable(a.F) >= pi.vars || litVariable(b.F) >= pi.vars) return a.F > b.F;
-		return pi.litClauses[a.F].size() + pi.litClauses[litNegation(a.F)].size() > pi.litClauses[b.F].size() + pi.litClauses[litNegation(b.F)].size();
-	};
-	sort(ret.labels.begin(), ret.labels.end(), cmp);
+
+	if (sortLabelsFrequency) {
+		auto cmp = [&](const pair<int, vector<uint64_t> >& a, const pair<int, vector<uint64_t> >&	 b) {
+			if (litVariable(a.F) >= pi.vars || litVariable(b.F) >= pi.vars) return a.F > b.F;
+			return pi.litClauses[a.F].size() + pi.litClauses[litNegation(a.F)].size() > pi.litClauses[b.F].size() + pi.litClauses[litNegation(b.F)].size();
+		};
+		sort(ret.labels.begin(), ret.labels.end(), cmp);
+	}
 	for (int i = 0; i < (int)ret.labels.size(); i++) {
 		ret.clauses.push_back({ret.labels[i].F});
-		ret.weights.push_back(ret.labels[i].S);
+		if (pi.objectives>1) ret.weightsv.push_back(ret.labels[i].S);
+		else                 ret.weights.push_back(ret.labels[i].S[0]);
 	}
 	return ret;
 }
 
 bool Preprocessor::validTechniques(string techniques) const {
 	int sb = 0;
-	string vt = "buvsrilceagpht";
+	string vt = "buvsrilceagphtmGSQTVdDMLHURP";
 	for (int i = 0; i < (int)techniques.size(); i++) {
 		if(techniques[i] == '[') {
 			sb++;
@@ -504,7 +719,7 @@ bool Preprocessor::validTechniques(string techniques) const {
 
 bool Preprocessor::validPreTechniques(string techniques) const {
 	int sb = 0;
-	string vt = "bus";
+	string vt = "busU";
 	for (int i = 0; i < (int)techniques.size(); i++) {
 		if(techniques[i] == '[') {
 			sb++;
@@ -529,7 +744,7 @@ bool Preprocessor::validPreTechniques(string techniques) const {
 	return true;
 }
 
-//b = BCE, u = UP, v = BVE, s = SE, r = SSR, l = SLE, c = BCR, i = SIE, e = EE, a = BVA, g = GSLE, p = FLP, h = UH, t = structure labeling
+//b = BCE, u = UP, v = BVE, s = SE, r = SSR, l = SLE, c = BCR, i = SIE, e = EE, a = BVA, g = GSLE, p = FLP, h = UH, t = structure labeling, m = AM1, T = TMS, d=LRED, D=CRED, H=HARD
 
 int Preprocessor::doPreprocess(const string& techniques, int l, int r, bool debug, bool topLevel) {
 	int found = 0;
@@ -616,6 +831,49 @@ int Preprocessor::doPreprocess(const string& techniques, int l, int r, bool debu
 		else if (tc == 't') {
 			found += doLS();
 		}
+		else if (tc == 'm') {
+			found += doAM1(1, 0, 0);
+		}
+		else if (tc == 'G') {
+			found += doAM1(1, 0, 1);
+		}
+		else if (tc == 'S') {
+			found += doAM1(1, 1, 1);
+		}
+		else if (tc == 'Q') {
+			while (int f = doAM1(1, 1, 1)) {
+				found += f;
+			}
+		}
+		else if (tc == 'T') {
+			found += doTMS();
+		}
+		else if (tc == 'V') {
+			while (int f=doBBTMS(opt.BBTMS_maxVars)) {
+				found += f;
+			}
+		}
+		else if (tc == 'd') {
+			found += doLabelRED();
+		}
+		else if (tc == 'D') {
+			found += doClauseRED();
+		}
+		else if (tc == 'M') {
+			found += doModelCuttingRED();
+		}
+		else if (tc == 'L') {
+			found += doUPLitRED();
+		}
+		else if (tc == 'H') {
+			found += doHARD();
+		}
+		else if (tc == 'U') {
+			found += doFLE(0,1,0,1,0,0);
+		}
+		else if (tc == 'R') {
+			found += doFLE(1,1,1,1,1,opt.FLE_redTechniques);
+		}
 		else {
 			abort();
 		}
@@ -677,14 +935,30 @@ int Preprocessor::doPreprocess(const string& techniques, int l, int r, bool debu
 }
 
 void Preprocessor::preprocess(string techniques, double timeLimit, bool debug, bool BVEgate_, bool initialCall, bool matchLabels) {
-	BVEgate = BVEgate_;
+	opt.BVEgate = BVEgate_;
 	Timer preTime;
 	preTime.start();
 	log(originalVars, " variables, ", originalClauses, " clauses");
-	
+
+	if (plog) {
+		// set up prooflogging
+		plog->begin_proof();
+		int nbclauses = 0;
+		for (int i=0; i<(int)pi.clauses.size(); ++i) {
+			if (pi.clauses[i].isHard() || pi.clauses[i].lit.size()!=1) plog->map_clause(i, ++nbclauses, pi.clauses[i].isHard());
+			else                                                       plog->map_unit_soft(i, pi.clauses[i].lit[0]);
+			if (!pi.clauses[i].isHard())                               plog->set_soft_clause_weight(i, pi.clauses[i].weight(0));
+		}
+		plog->set_nb_clauses(nbclauses);
+		// check that instance matches that of the verifier
+		if (plogDebugLevel>=2) plogLogState();
+	}
+
+
 	print("c techniques ", techniques);
 	log("techniques ", techniques);
-	
+
+
 	string preTechniques;
 	for (unsigned i = 0; i < techniques.size(); i++) {
 		if (techniques[i] == '#') {
@@ -693,62 +967,106 @@ void Preprocessor::preprocess(string techniques, double timeLimit, bool debug, b
 			break;
 		}
 	}
-	
+
 	if (!validTechniques(techniques) || !validPreTechniques(preTechniques)) {
 		log("Invalid techniques");
 		print("c Invalid techniques");
+		if (plog) {
+			plog->comment("Could not run preprocessor: Invalid techniques");
+		}
 		abort();
 	}
-	
+
+	if (plog && plogDebugLevel>=1) plog->comment("start pre-preprocessing phase, preTechniques = '", preTechniques, "'");
+
 	if (initialCall) {
 		removeTautologies();
 		pi.tl.init(pi.vars);
 		removeEmptyClauses();
 	}
-	
+
 	int dpRm = removeDuplicateClauses();
 	log(dpRm, " duplicate clauses removed");
-	
+
 	if (initialCall) {
 		if (preTechniques.size() > 0) {
 			preTime.stop(); // be sure that these 3 lines will be ran exactly once
 			rLog.timePlan(timeLimit - preTime.getTime().count()*2, techniques);
 			rLog.startTimer();
 			doPreprocess(preTechniques, 0, (int)preTechniques.size() - 1, debug, false);
+			if (plog && plogDebugLevel>=1) {
+				plog->comment("finished pre-preprocessing phase");
+				if (plogDebugLevel>=4) plogLogState();
+			}
 		}
-		
+		if (plog && plogDebugLevel>=1) plog->comment("start labelling");
+
 		removeEmptyClauses();
 		identifyLabels();
 		createLabels();
-		
+
 		if (matchLabels) {
-			int labelsMatched = eliminateReduntantLabels();
+			int labelsMatched = eliminateRedundantLabels();
 			rLog.labelsMatched += labelsMatched;
 			log(labelsMatched, " labels matched");
 		}
-		
+
 		dpRm = removeDuplicateClauses();
 		log(dpRm, " duplicate clauses removed");
-		
+
 		pi.tl.init(pi.vars);
+
+		if (plog && plogDebugLevel>=1) {
+			plog->comment("labelling finished");
+			if (plogDebugLevel>=4) plogLogState();
+		}
 	}
-	
+
+
 	if (!initialCall || preTechniques.size() == 0) {
 		preTime.stop();// here
 		rLog.timePlan(timeLimit - preTime.getTime().count(), techniques);
 		rLog.startTimer();
 	}
-	
+
+	if (plog && plogDebugLevel>=1) plog->comment("start main preprocessing, techniques = '", techniques, "'");
+
 	doPreprocess(techniques, 0, (int)techniques.size() - 1, debug, true);
-	
+
+	if (plog && plogDebugLevel>=1) plog->comment("main preprocessing finished");
+
+
 	rLog.stopTimer();
-	
+
 	removeEmptyClauses();
-	
+
 	dpRm = removeDuplicateClauses();
 	log(dpRm, " duplicate clauses removed");
-	
-	rLog.weightRange = pi.getWeightSum();
+
+	rLog.weightRange = pi.getWeightSums();
+
+	int clauses=0;
+	for (unsigned i=0; i<pi.clauses.size(); ++i) {
+		if (!pi.isClauseRemoved(i)) ++clauses;
+	}
+	int vars=0;
+	for (int i=0; i< pi.vars;++i) {
+		if (!pi.isVarRemoved(i)) ++vars;
+	}
+	for (int i=0; i<pi.objectives; ++i) {
+		stats["final_weight_sum"+std::to_string(i)]=rLog.weightRange[i];
+	}
+	stats["final_clauses"]=clauses;
+	stats["final_variables"]=vars;
+
+	if (plog && plogDebugLevel>=2) plogLogState();
+}
+
+std::string Preprocessor::version(int l) {
+	std::stringstream vs;
+	if (l&1) vs << "MaxPRE ";
+	vs << "2.3.0 ";
+	return vs.str();
 }
 
 }

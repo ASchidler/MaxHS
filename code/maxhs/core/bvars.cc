@@ -24,7 +24,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <algorithm>
 #include <ostream>
 
-#include "maxhs/core/bvars.h"
+#include "../core/bvars.h"
 
 Bvars::Bvars(const Wcnf* f)
     : theWcnf{f},
@@ -39,17 +39,93 @@ Bvars::Bvars(const Wcnf* f)
     for (auto l : cls) var_types[var(l)].original = true;
 
   int maxbvar = -1;
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
-    auto scls = theWcnf->softs()[i];
-    if (scls.size() == 1)
-      clsBlit[i] = ~scls[0];  // blit false means clause must be satisfied
-    else
-      clsBlit[i] = mkLit(make_newVar());
-    maxbvar = std::max(maxbvar, var(clsBlit[i]));
-  }
+
+  // if (params.extract_reification && extract_reification) {
+  //   vector<size_t> counters(theWcnf->nVars());
+  //   vector<size_t> soft_clause(theWcnf->nVars());
+  //   vector<vector<Lit>> new_softs(theWcnf->nSofts());
+  //
+  //   for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  //     auto scls = theWcnf->softs()[i];
+  //     for (auto& cl : scls)
+  //       ++counters[var(cl)];
+  //
+  //     if (scls.size() == 1)
+  //       soft_clause[var(scls[0])] = i;
+  //   }
+  //
+  //   for (size_t i = 0; i < theWcnf->nHards(); i++) {
+  //     auto hcls = theWcnf->hards()[i];
+  //     for (auto& cl : hcls)
+  //       ++counters[var(cl)];
+  //   }
+  //
+  //   {
+  //     MaxHS::Packed_vecs<Lit> h_tmp;
+  //
+  //     for (size_t i = 0; i < theWcnf->nHards(); i++) {
+  //       auto hcls = theWcnf->hards()[i].getVec();
+  //       bool has_blit = false;
+  //       for (auto& cl : hcls) {
+  //         if (counters[var(cl)] == 2 && soft_clause[var(cl)] != SIZE_MAX) {
+  //           auto scls = theWcnf->softs()[soft_clause[var(cl)]];
+  //           if (sign(scls[0]) != sign(cl)) {
+  //             swap(cl, hcls.back());
+  //             has_blit = true;
+  //             break;
+  //           }
+  //         }
+  //       }
+  //       if (! has_blit)
+  //         h_tmp.addVec(hcls);
+  //       else {
+  //         auto blit = hcls.back();
+  //         clsBlit[soft_clause[var(blit)]] = blit;
+  //         hcls.pop_back();
+  //         new_softs[soft_clause[var(blit)]] = hcls;
+  //       }
+  //     }
+  //
+  //     theWcnf->hard_cls = h_tmp;
+  //   }
+  //
+  //   size_t reifications = 0;
+  //   {
+  //     MaxHS::Packed_vecs<Lit> s_tmp;
+  //     for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  //       if (new_softs[i].empty()) {
+  //         s_tmp.addVec(theWcnf->getSoft(i));
+  //         auto scls = theWcnf->softs()[i];
+  //         if (scls.size() == 1)
+  //           clsBlit[i] = ~scls[0];
+  //         else
+  //           clsBlit[i] = mkLit(make_newVar());
+  //       } else {
+  //         s_tmp.addVec(new_softs[i]);
+  //         ++reifications;
+  //       }
+  //
+  //       maxbvar = std::max(maxbvar, var(clsBlit[i]));
+  //     }
+  //     theWcnf->soft_cls = s_tmp;
+  //   }
+  //
+  //   log(1, "c After reification detection ", theWcnf->nSofts(),
+  //     " soft clauses and ", theWcnf->nHards(),
+  //     " hard clauses. ", reifications, " Reifications detected.", '\n');
+  // } else {
+      for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+        auto scls = theWcnf->softs()[i];
+        if (scls.size() == 1)
+          clsBlit[i] = ~scls[0];  // blit false means clause must be satisfied
+        else
+          clsBlit[i] = mkLit(make_newVar());
+        maxbvar = std::max(maxbvar, var(clsBlit[i]));
+      }
+  // }
 
   bvarCls.resize(maxbvar + 1, -1);
-  for (size_t i = 0; i < theWcnf->nSofts(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->nSofts()); i++) {
     auto blit                 = clsBlit[i];
     bvarCls[var(clsBlit[i])]  = i;
     var_types[var(blit)].bvar = true;
@@ -58,7 +134,7 @@ Bvars::Bvars(const Wcnf* f)
 
   // process mutexes
   mxNum.resize(n_vars(), -1);
-  for (size_t i = 0; i < theWcnf->get_SCMxs().size(); i++) {
+  for (int i = 0; i < static_cast<int>(theWcnf->get_SCMxs().size()); i++) {
     auto& mx = theWcnf->get_SCMxs()[i];
     if (mx.encoding_lit() != Minisat::lit_Undef) {
       var_types[var(mx.encoding_lit())].Var_type::dvar = true;
@@ -73,7 +149,7 @@ Bvars::Bvars(const Wcnf* f)
 }
 
 void Bvars::printVars() {
-  for (size_t i = 0; i < n_vars(); i++) {
+  for (int i = 0; i < static_cast<int>(n_vars()); i++) {
     cout << "Var #" << i + 1 << "." << var_types[i] << "\n";
     cout << "is bvar: " << isBvar(i) << "\n";
     if (isBvar(i)) {

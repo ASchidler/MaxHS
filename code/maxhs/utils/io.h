@@ -28,16 +28,15 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <ostream>
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
-#include "glucose/mtl/Vec.h"
+#include "../glucose/core/SolverTypes.h"
+#include "../glucose/mtl/Vec.h"
 #else
-#include "minisat/core/SolverTypes.h"
-#include "minisat/mtl/Vec.h"
+#include "../minisat/core/SolverTypes.h"
+#include "../minisat/mtl/Vec.h"
 #endif
 
-#include "maxhs/core/maxsolvertypes.h"
-#include "maxhs/ds/packed.h"
-#include "maxhs/utils/params.h"
+#include "../ds/packed.h"
+#include "../utils/params.h"
 
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -141,7 +140,7 @@ std::ostream& operator<<(std::ostream& os, const MaxHS::Packed_vecs<T>& pv) {
   return os;
 }
 
-inline std::ostream& operator<<(std::ostream& os, const typename MaxHS::Packed_vecs<Minisat::Lit>::ivec& iv) {
+inline std::ostream& operator<<(std::ostream& os, const MaxHS::Packed_vecs<Minisat::Lit>::ivec& iv) {
   os << "[";
   for (size_t i = 0; i < iv.size() && i < 30; ++i) os << iv[i] << " ";
   if (iv.size() > 30) os << "...";
@@ -149,9 +148,32 @@ inline std::ostream& operator<<(std::ostream& os, const typename MaxHS::Packed_v
   return os;
 }
 
+inline std::ostream& operator<<(std::ostream& os, const WeightEstimate& we) {
+  assert((we.fractional_part >= 0 && we.fractional_part < 1) || we == InvalidEstimate);
+  if (we == InvalidEstimate)
+    os << "Invalid";
+  else {
+    if (we.sign)
+      os << "-";
+    os << we.int_part;
+    if (we.fractional_part > 0) {
+      auto p = os.precision();
+      os.precision(4);
+      auto flags = os.flags();
+      os.setf(std::ios_base::fixed, std::ios_base::floatfield);
+      os << " (fractional: " << we.fractional_part << ")";
+      os.precision(p);
+      os.setf(flags);
+    }
+  }
+  return os;
+}
+
 // loggers, dynamic and static
 // ************************************************************
-inline void log_([[maybe_unused]] std::ostream& os) {}
+inline void log_([[maybe_unused]] std::ostream& os) {
+  os << std::flush;
+}
 
 template <typename T, typename... Ts>
 void log_(std::ostream& os, T&& item, Ts&&... items) {

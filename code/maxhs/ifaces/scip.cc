@@ -45,14 +45,14 @@
 #include <utility>
 
 #ifdef GLUCOSE
-#include "glucose/utils/System.h"
+#include "../glucose/utils/System.h"
 #else
-#include "minisat/utils/System.h"
+#include "../minisat/utils/System.h"
 #endif
 
-#include "maxhs/ifaces/scip.h"
-#include "maxhs/utils/io.h"
-#include "maxhs/utils/params.h"
+#include "../ifaces/scip.h"
+#include "../utils/io.h"
+#include "../utils/params.h"
 
 
 using namespace MaxHS_Iface;
@@ -126,7 +126,7 @@ MaxHS_Iface::Scip::Scip(Bvars& b, SumManager* s, vector<lbool>& ubmodelsofts,
       absGap{params.tolerance} {
   cout << "c Using SCIP version ";
 
-  cout << SCIPversion() << "." << SCIPminorVersion() << "." << SCIPsubversion();
+  cout << SCIPversion() << "." << SCIPminorVersion();
   cout << " Licensed under the Apache License\n";
   if (integerWts) absGap = 0.75;
 
@@ -174,29 +174,16 @@ void MaxHS_Iface::Scip::ensure_mapping(const Var ex) {
 void MaxHS_Iface::Scip::addNewVar(Var ex) {
   // add bvar "ex" to Scip as a new column with its weight being
   // in the objective fn.
-  SCIP_Real lb{0};
-  SCIP_Real ub{1};
-  SCIP_VARTYPE type = SCIP_VARTYPE_BINARY;
-  double intPart;
-  SCIP_Real varWt;
-  varWt = bvars.isBvar(ex) ? bvars.wt(ex) : 0;
-  
-
-
-  if (modf(varWt, &intPart) >
-      0) {  // reset abs gap to zero if dealing with non-int weights
-    cout << "c Non-int weights detected Resetting scip absolute gap to zero\n";
-    SCIP_CALL_CHECK(SCIPsetRealParam(mip, "limits/absgap", 0.0));
-    if (linp) SCIP_CALL_CHECK(SCIPsetRealParam(linp, "limits/absgap", 0.0));
-  }
+  SCIP_Real varWt = bvars.isBvar(ex) ? static_cast<double>(bvars.wt(ex)) : 0;
 
   SCIP_VAR* var;
   SCIP_VAR* varlp;
-  SCIP_CALL_CHECK(SCIPcreateVarBasic(mip, &var, NULL, lb, ub, varWt, type));
+
+  SCIP_CALL_CHECK(SCIPcreateVarBasic(mip, &var, nullptr, 0, 1, varWt, SCIP_VARTYPE_BINARY));
   SCIP_CALL_CHECK(SCIPaddVar(mip, var));
   SCIP_CALL_CHECK(SCIPreleaseVar(mip, &var));
   if (linp) {
-    SCIP_CALL_CHECK(SCIPcreateVarBasic(linp, &varlp, NULL, lb, ub, varWt, SCIP_VARTYPE_CONTINUOUS));
+    SCIP_CALL_CHECK(SCIPcreateVarBasic(linp, &varlp, nullptr, 0, 1, varWt, SCIP_VARTYPE_CONTINUOUS));
     SCIP_CALL_CHECK(SCIPaddVar(linp, varlp));
     SCIP_CALL_CHECK(SCIPreleaseVar(linp, &varlp));
   }
@@ -306,7 +293,7 @@ void MaxHS_Iface::Scip::add_processed_clause(const vector<Lit>& theCon) {
   vector<SCIP_VAR*> varsLp{};
   vector<SCIP_Real> coeff{};
   int numNeg{0};
-  // char sense{'G'};
+
   for (auto lt : theCon) {
     SCIP_VAR* var = SCIPgetVars(mip)[ex2in(lt)];
     vars.push_back(var);
@@ -332,23 +319,22 @@ void MaxHS_Iface::Scip::add_processed_clause(const vector<Lit>& theCon) {
   SCIP_Real rhs{1.0 - numNeg};
 
   if (!vars.empty() && !coeff.empty()) {
-  SCIP_CONS* cons = nullptr;
-  CREATE_LINEAR_CONS(mip, &cons, "add_processed_clause", vars.size(),
-    vars.data(), coeff.data(), rhs, SCIPinfinity(mip));
-  SCIP_CALL_CHECK(SCIPaddCons(mip, cons));
-  SCIP_CALL_CHECK(SCIPreleaseCons(mip, &cons));
+    SCIP_CONS* cons = nullptr;
+    CREATE_LINEAR_CONS(mip, &cons, "add_processed_clause", vars.size(),
+      vars.data(), coeff.data(), rhs, SCIPinfinity(mip));
+    SCIP_CALL_CHECK(SCIPaddCons(mip, cons));
+    SCIP_CALL_CHECK(SCIPreleaseCons(mip, &cons));
 
-  if (linp) {
-    SCIP_CONS* cons2 = nullptr;
-    CREATE_LINEAR_CONS(linp, &cons2, "add_processed_clause", varsLp.size(),
-      varsLp.data(), coeff.data(), rhs, SCIPinfinity(linp));
-    SCIP_CALL_CHECK(SCIPaddCons(linp, cons2));
-    SCIP_CALL_CHECK(SCIPreleaseCons(linp, &cons2));
-  }
+    if (linp) {
+      SCIP_CONS* cons2 = nullptr;
+      CREATE_LINEAR_CONS(linp, &cons2, "add_processed_clause", varsLp.size(),
+        varsLp.data(), coeff.data(), rhs, SCIPinfinity(linp));
+      SCIP_CALL_CHECK(SCIPaddCons(linp, cons2));
+      SCIP_CALL_CHECK(SCIPreleaseCons(linp, &cons2));
+    }
   } else {
     std::cout << "c ERROR: vars or coeff is empty, cannot create SCIP constraint." << std::endl;
   }
-  return;
 }
 
 void MaxHS_Iface::Scip::add_sum_unit(Lit sout) {
@@ -407,9 +393,8 @@ void MaxHS_Iface::Scip::add_sum_output_constraint(Lit sout) {
   vector<SCIP_VAR*> vars{};
   vector<SCIP_VAR*> varsLp{};
   vector<SCIP_Real> coeff{};
+
   SCIP_Real rhs;
-  // double rhs;
-  // CPXNNZ beg{0};
   int nt{0}, nf{0};
   int sout_idx{summations->get_olit_index(sout)};
   int sout_coeff{sout_idx + 1};
@@ -447,7 +432,7 @@ void MaxHS_Iface::Scip::add_sum_output_constraint(Lit sout) {
   if (getExUnits(sout) == l_True && nt < sout_coeff) {
     // sense = 'G';
     rhs = sout_coeff - nt;
-    if (vars.size() < rhs) {
+    if (static_cast<double>(vars.size()) < rhs) {
       cout << "c ERROR in add_sout_constraint. Can't have " << rhs
            << " tins true since " << nf << " out of " << tmax
            << " are already false\n";
@@ -485,7 +470,6 @@ void MaxHS_Iface::Scip::add_sum_output_constraint(Lit sout) {
       SCIP_CALL_CHECK(SCIPreleaseCons(linp, &cons2));
     }
   }
-  return;
 }
 
 void MaxHS_Iface::Scip::add_sum_output_defn(Lit sout) {
@@ -502,8 +486,8 @@ void MaxHS_Iface::Scip::add_sum_output_defn(Lit sout) {
   vector<SCIP_VAR*> vars{};
   vector<SCIP_VAR*> varsLp{};
   vector<SCIP_Real> coeff{};
+
   SCIP_Real rhs;
-  // CPXNNZ beg{0};
   int nt{0}, nf{0};
   int sout_idx{summations->get_olit_index(sout)};
   int sout_coeff{sout_idx + 1};
@@ -654,7 +638,6 @@ void MaxHS_Iface::Scip::add_sum_output_defn(Lit sout) {
       SCIP_CALL_CHECK(SCIPreleaseCons(linp, &cons2));
     }
   }
-  return;
 }
 
 bool MaxHS_Iface::Scip::add_mutex_constraint(const SC_mx& mx) {
@@ -669,7 +652,7 @@ bool MaxHS_Iface::Scip::add_mutex_constraint(const SC_mx& mx) {
   if (have_encoding_lit) mx_lits.push_back(~mx.encoding_lit());
 
   if (!mx.is_core())
-    for (size_t i = 0; i < mx_lits.size(); i++) mx_lits[i] = ~mx_lits[i];
+    for (auto & mx_lit : mx_lits) mx_lit = ~mx_lit;
 
   // mx_lits must sum to <= 1. simplify if any are one set others to zero
   // if any are zero remove from mx_lits.
@@ -694,12 +677,12 @@ bool MaxHS_Iface::Scip::add_mutex_constraint(const SC_mx& mx) {
   }
   mx_lits.resize(cur_size);
 
-  if (mx_lits.size() == 0) return true;
+  if (mx_lits.empty()) return true;
 
   if (oneTrue) {  // force remaining to false
     vector<Lit> forced(1);
-    for (size_t i = 0; i < mx_lits.size(); i++) {
-      forced[0] = ~mx_lits[i];
+    for (auto mx_lit : mx_lits) {
+      forced[0] = ~mx_lit;
       add_clausal_constraint(forced);
     }
     return true;
@@ -711,9 +694,7 @@ bool MaxHS_Iface::Scip::add_mutex_constraint(const SC_mx& mx) {
   vector<SCIP_VAR*> varsLp{};
   vector<SCIP_Real> coeff{};
   int numNeg{0};
-  char sense{(have_encoding_lit ? 'E' : 'L')};
   SCIP_Real rhs{1.0};
-  // CPXNNZ beg{0};
 
   // add scip constraint lt1 + lt2 ... ltk = (<=) 1
   for (auto lt : mx_lits) {
@@ -763,7 +744,7 @@ bool MaxHS_Iface::Scip::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
   if (!solver_valid) return false;
 
   // all of the soft clause lits must sum to k, if is_exact = 'e'
-  int sk = sc_lits.size() - k;
+  size_t sk = sc_lits.size() - k;
   cout << "sc_lits size: " << sc_lits.size() << " k: " << k << "\n";
   char exact = 'G';  // sc.is_exact();
   // sc_lits must sum to <= k. simplify if any are one set decrease k
@@ -785,7 +766,7 @@ bool MaxHS_Iface::Scip::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
       }
       k--;  // decrease size of k
       // check for exact cases
-      if (k == 0 && (exact == 'E') || (exact == 'L')) { k_True = true; }
+      if ((k == 0 && (exact == 'E')) || (exact == 'L')) { k_True = true; }
     } else if (val == l_False) {
       sk--;
       if (sk == 0) { sk_False = true; }
@@ -796,7 +777,7 @@ bool MaxHS_Iface::Scip::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
   }
   sc_lits.resize(cur_size);
 
-  if (sc_lits.size() == 0)
+  if (sc_lits.empty())
     return true;  // no sum constraints to be added all vars assigned true or
                   // false
   cout << "sclits.size: " << sc_lits.size() << "\n";
@@ -815,8 +796,8 @@ bool MaxHS_Iface::Scip::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
   if (sk_False) {  // force remaining to true
     cout << "A| sk is True, force remaining to true\n";
     vector<Lit> forced(1);
-    for (size_t i = 0; i < sc_lits.size(); i++) {
-      forced[0] = sc_lits[i];
+    for (auto sc_lit : sc_lits) {
+      forced[0] = sc_lit;
       add_clausal_constraint(forced);
     }
     return true;
@@ -891,27 +872,26 @@ bool MaxHS_Iface::Scip::add_sum_constraint(vector<Lit>& sc_lits, int64_t k) {
 /* Callbacks */
 
 
-SCIP_DECL_EVENTEXEC(stopLessThanUBCallBack) {
+SCIP_DECL_EVENTEXEC(stopLessThanUBCallBackScip) {
   // Use info callback ensure use of dynamic search.
   // Abort early if we found incumbent with cost < UB.
   // or if we found incmbent with cost == LB (then incumbent is optimal).
   assert(scip != nullptr);
   assert(event != nullptr);
 
-  struct CBInfo* info = (struct CBInfo*)eventdata;
-  assert(info != NULL);
+  auto* info = (struct CBInfo*)eventdata;
+  assert(info != nullptr);
 
-  int status{0};
   double objval{std::numeric_limits<double>::max()};
 
-  SCIP_Bool has_incumbent = (SCIPgetBestSol(scip) != NULL);
+  SCIP_Bool has_incumbent = (SCIPgetBestSol(scip) != nullptr);
   if (has_incumbent) {
     SCIP_SOL* sol = SCIPgetBestSol(scip);
     objval = SCIPgetSolOrigObj(scip, sol);
     // info->LB should be a true lower bound on the cost of this model.
     //  if we found a solution within our tolerance, we can stop declaring this
     //  solution to be "optimal" (within tolerance).
-    if (fabs(objval - info->LB) <= info->absGap) {
+    if (fabs(static_cast<double>(info->LB.as_double()) - static_cast<double>(objval)) <= info->absGap) {
       // printf("c SCIP Terminating early on found incumbent achieving
       // optimum\n");
       info->found_opt = true;
@@ -920,7 +900,7 @@ SCIP_DECL_EVENTEXEC(stopLessThanUBCallBack) {
     }
     double scip_current_ticks = SCIPgetSolvingTime(scip);
     if ((scip_current_ticks - info->optimizer_start_ticks) >=
-            params.optimizer_min_ticks && info->UB - objval > info->absGap) {
+            params.optimizer_min_ticks && static_cast<double>(info->UB) - objval > info->absGap) {
       cout << "c Scip found better incumbent than UB ("
            << objval << " < " << info->UB << ")\n";
       info->found_better_soln = true;
@@ -931,34 +911,33 @@ SCIP_DECL_EVENTEXEC(stopLessThanUBCallBack) {
   return SCIP_OKAY;
 }
 
-SCIP_DECL_EVENTEXEC(stopLessThanEqualUBCallBack) {
+SCIP_DECL_EVENTEXEC(stopLessThanEqualUBCallBackScip) {
   // Use info callback ensure use of dynamic search.
   // Abort early if we found incumbent with cost < UB.
   // or if we found incmbent with cost == LB (then incumbent is optimal).
   assert(scip != nullptr);
   assert(event != nullptr);
 
-  struct CBInfo* info = (struct CBInfo*)eventdata;
-  assert(info != NULL);
+  auto* info = (struct CBInfo*)eventdata;
+  assert(info != nullptr);
 
-  int status{0};
   double objval{std::numeric_limits<double>::max()};
 
-  SCIP_Bool has_incumbent = (SCIPgetBestSol(scip) != NULL);
+  SCIP_Bool has_incumbent = (SCIPgetBestSol(scip) != nullptr);
   if (has_incumbent) {
     SCIP_SOL* sol = SCIPgetBestSol(scip);
     objval = SCIPgetSolOrigObj(scip, sol);
     // info->LB should be a true lower bound on the cost of this model.
     //  if we found a solution within our tolerance, we can stop declaring this
     //  solution to be "optimal" (within tolerance).
-    if (fabs(objval - info->LB) <= info->absGap) {
+    if (fabs(static_cast<double>(info->LB.as_double()) - static_cast<double>(objval)) <= info->absGap) {
       // printf("c SCIP Terminating early on found incumbent achieving
       // optimum\n");
       info->found_opt = true;
       SCIP_CALL_CHECK(SCIPinterruptSolve(scip));
       return SCIP_OKAY;
     }
-    if (info->UB - objval >= info->absGap) {
+    if (static_cast<double>(info->UB) - objval >= info->absGap) {
       cout << "c Scip found incumbent of equal or better value than UB ("
            << objval << " < " << info->UB << ")\n";
       info->found_better_soln = true;
@@ -970,16 +949,17 @@ SCIP_DECL_EVENTEXEC(stopLessThanEqualUBCallBack) {
 }
 
 
-std::pair<Weight, Optimizer_soln_status> MaxHS_Iface::Scip::solve_(
+std::pair<WeightEstimate, Optimizer_soln_status> MaxHS_Iface::Scip::solve_(
     vector<Lit>& solution, double UB, double timeLimit,
     Optimizer_callback_type callback_type) {
+  assert(SCIPgetStage(linp) == SCIP_STAGE_INIT || SCIPgetStage(linp) == SCIP_STAGE_PROBLEM);
+
   // return a setting of all bvariables and lower bound on scip model
   // as function value.
   // 1. Return solution cost of best solution found as the Weight
   //    and the soln status.
   // 2. Will try to return solution of cost < UB.
 
-  int status;
   // The allowed timelimit for cplex is smaller than for scip
   // timeLimit = (timeLimit < 0) ? 1e+75 : timeLimit;
   timeLimit = (timeLimit < 0) ? 1e+20 : timeLimit;
@@ -1012,49 +992,46 @@ std::pair<Weight, Optimizer_soln_status> MaxHS_Iface::Scip::solve_(
   //   return {-1, Optimizer_soln_status::error};
   // }
 
-
-  double optimizer_start_ticks{};
   SCIP_CLOCK* scip_clock_mip{};
-  SCIP_CLOCK* scip_clock_linp{};
   SCIP_CALL_CHECK(SCIPcreateClock(mip, &scip_clock_mip));
 
   SCIP_CALL_CHECK(SCIPstartClock(mip, scip_clock_mip));
 
-  struct CBInfo* myloginfo = (struct CBInfo*)malloc(sizeof(struct CBInfo));
+  auto* myloginfo = (struct CBInfo*)malloc(sizeof(struct CBInfo));
   // CBInfo myloginfo{LB, UB, absGap, optimizer_start_ticks,scip_clock_mip, scip_clock_linp, false, false};
-  myloginfo->LB = LB;
+  myloginfo->LB = WeightEstimate(LB);
   myloginfo->UB = UB;
   myloginfo->absGap = absGap;
   myloginfo->optimizer_start_ticks = SCIPgetSolvingTime(mip);
   myloginfo->found_opt = false;
   myloginfo->found_better_soln = false;
 
-  SCIP_EVENTHDLR* eventhdlr = NULL;
+  SCIP_EVENTHDLR* eventhdlr = nullptr;
   if (callback_type != Optimizer_callback_type::no_callback) {
     eventhdlr = SCIPfindEventhdlr(mip, callback_type == Optimizer_callback_type::stop_less_than_ub 
                                           ? "stop_less_than_ub" 
                                           : "stop_less_than_equal_ub");
-    if (eventhdlr == NULL) {
+    if (eventhdlr == nullptr) {
       if (callback_type == Optimizer_callback_type::stop_less_than_ub) {
-        SCIP_CALL_CHECK(SCIPincludeEventhdlrBasic(mip, &eventhdlr, "stop_less_than_ub", "EVENT_DESC", stopLessThanUBCallBack, NULL));
+        SCIP_CALL_CHECK(SCIPincludeEventhdlrBasic(mip, &eventhdlr, "stop_less_than_ub", "EVENT_DESC", stopLessThanUBCallBackScip, nullptr));
       } else if (callback_type == Optimizer_callback_type::stop_less_than_equal_ub) {
-        SCIP_CALL_CHECK(SCIPincludeEventhdlrBasic(mip, &eventhdlr, "stop_less_than_equal_ub", "EVENT_DESC", stopLessThanEqualUBCallBack, NULL));
+        SCIP_CALL_CHECK(SCIPincludeEventhdlrBasic(mip, &eventhdlr, "stop_less_than_equal_ub", "EVENT_DESC", stopLessThanEqualUBCallBackScip, nullptr));
       }
     }
     SCIP_CALL_CHECK(SCIPtransformProb(mip));
-    if (eventhdlr != NULL) {
-      SCIP_CALL_CHECK(SCIPcatchEvent(mip, SCIP_EVENTTYPE_BESTSOLFOUND, eventhdlr, (SCIP_EVENTDATA*)myloginfo, NULL));
+    if (eventhdlr != nullptr) {
+      SCIP_CALL_CHECK(SCIPcatchEvent(mip, SCIP_EVENTTYPE_BESTSOLFOUND, eventhdlr, (SCIP_EVENTDATA*)myloginfo, nullptr));
     }
   }
   if (params.bestmodel_mipstart) useBestModelStart(mip);
 
   SCIP_CALL_CHECK(SCIPsolve(mip));
+  SCIP_STATUS scip_status = SCIPgetStatus(mip);
 
   if (callback_type != Optimizer_callback_type::no_callback) {
     SCIP_CALL_CHECK(SCIPdropEvent(mip, SCIP_EVENTTYPE_BESTSOLFOUND, eventhdlr, (SCIP_EVENTDATA*)myloginfo, -1));
   }
   if (!myloginfo->found_opt && !myloginfo->found_better_soln) {
-    SCIP_STATUS scip_status = SCIPgetStatus(mip);
     cout << "c SCIP status = " << scip_status << "\n";
     if (scip_status == SCIP_STATUS_OPTIMAL) {
       myloginfo->found_opt = true;
@@ -1065,7 +1042,7 @@ std::pair<Weight, Optimizer_soln_status> MaxHS_Iface::Scip::solve_(
       return getSolution(solution, false);
     }
   }
-  if (callback_type != Optimizer_callback_type::no_callback) {
+  // if (callback_type != Optimizer_callback_type::no_callback) {
     if (myloginfo->found_opt) {
       // Need to free myloginfo before returning. 
       free(myloginfo);
@@ -1078,25 +1055,26 @@ std::pair<Weight, Optimizer_soln_status> MaxHS_Iface::Scip::solve_(
       log(1, "c callback found incumbent with better cost: ", wt_fmt(UB), "\n");
       return getSolution(solution, false);
     }
-  }
+  // }
   free(myloginfo);
   SCIP_CALL_CHECK(SCIPfreeTransform(mip));
-  return {-1, Optimizer_soln_status::no_solution};
+  return {InvalidEstimate, Optimizer_soln_status::no_solution};
   // return {-1, Optimizer_soln_status::error};
 }
 
-Weight MaxHS_Iface::Scip::solve_lp_relaxation_(vector<double>& solution,
+WeightEstimate MaxHS_Iface::Scip::solve_lp_relaxation_(vector<double>& solution,
                                    vector<double>& reduced_costs,
                                    vector<Var>& scip_vars) {
+  assert(SCIPgetStage(linp) == SCIP_STAGE_INIT || SCIPgetStage(linp) == SCIP_STAGE_PROBLEM);
   /* Unlike other solvers lp_relaxation returns the lp optimal value
      of all scip variables---not just the bvars */
 
-  if (!linp) return -1.0;
+  if (!linp) return InvalidEstimate;
 
   // int status{0};
-  double objval{-1.0};
+  WeightEstimate objval = InvalidEstimate;
   int nvars = SCIPgetNVars(linp);
-  if (nvars <= 0) return -1.0;
+  if (nvars <= 0) return InvalidEstimate;
 
   solution.clear();
   reduced_costs.clear();
@@ -1108,16 +1086,22 @@ Weight MaxHS_Iface::Scip::solve_lp_relaxation_(vector<double>& solution,
 
   
   SCIP_STATUS status = SCIPgetStatus(linp);
-  if (status != SCIP_STATUS_OPTIMAL && status != SCIP_STATUS_SOLLIMIT) {
+  if (status == SCIP_STATUS_UNKNOWN || status == SCIP_STATUS_INFEASIBLE || status == SCIP_STATUS_UNBOUNDED || status == SCIP_STATUS_INFORUNBD) {
     cout << "c WARNING. SCIP status = " << status << "\n";
   } else {
-    objval = SCIPgetPrimalbound(linp);
-    double lp_objval = SCIPgetLPObjval(linp);
+    objval = WeightEstimate(SCIPgetPrimalbound(linp));
+
     // Make sure the primal bound is equal to the LP objective value
-    if (objval != lp_objval) {
+    if (status != SCIP_STATUS_OPTIMAL && (SCIPgetStage(linp) != SCIP_STAGE_SOLVING || objval.as_double() != SCIPgetLPObjval(linp))) {
       SCIP_CALL_CHECK(SCIPfreeTransform(linp));
-      return -1.0;
+      return InvalidEstimate;
     }
+
+    if (! SCIPisLPPrimalReliable(linp) || !SCIPhasCurrentNodeLP(linp)) {
+      SCIP_CALL_CHECK(SCIPfreeTransform(linp));
+      return InvalidEstimate;
+    }
+
     // cout << "c SCIP linp primal bound = " << objval << "\n";
     SCIP_SOL* sol = SCIPgetBestSol(linp);
     if (sol != nullptr) {
@@ -1154,10 +1138,8 @@ void MaxHS_Iface::Scip::useBestModelStart(SCIP* this_mip) {
     }*/
   vector<SCIP_VAR*> scip_vars{};
   vector<double> scip_vals{};
-  // CPXNNZ beg{0};
-  int effort{1};
 
-  for (size_t sftCls = 0; sftCls < bvars.n_bvars(); sftCls++) {
+  for (int sftCls = 0; sftCls < static_cast<int>(bvars.n_bvars()); sftCls++) {
     auto ci = ex2in(bvars.varOfCls(sftCls));
     if (ci != var_Undef) {
       SCIP_VAR* var = SCIPgetVars(this_mip)[ci];
@@ -1166,7 +1148,7 @@ void MaxHS_Iface::Scip::useBestModelStart(SCIP* this_mip) {
       scip_vals.push_back(val);
     }
   }
-  for (size_t v = 0; v < bvars.n_ovars(); v++)
+  for (int v = 0; v < static_cast<int>(bvars.n_ovars()); v++)
     if (!bvars.isBvar(v)) {
       auto ci = ex2in(v);
       if (ci != var_Undef) {
@@ -1179,7 +1161,7 @@ void MaxHS_Iface::Scip::useBestModelStart(SCIP* this_mip) {
 
   if (!scip_vars.empty()) {
     SCIP_SOL* sol;
-    SCIPcreateSol(this_mip, &sol, NULL);
+    SCIPcreateSol(this_mip, &sol, nullptr);
     SCIP_CALL_CHECK(SCIPsetSolVals(this_mip, sol, scip_vars.size(), scip_vars.data(), scip_vals.data()));
     SCIP_Bool feasible = FALSE;
     SCIP_CALL_CHECK(SCIPtrySol(this_mip, sol, FALSE, TRUE, TRUE, TRUE, TRUE, &feasible));
@@ -1187,40 +1169,36 @@ void MaxHS_Iface::Scip::useBestModelStart(SCIP* this_mip) {
   }
 }
 
-std::pair<Weight, Optimizer_soln_status> MaxHS_Iface::Scip::getSolution(vector<Lit>& solution,
+std::pair<WeightEstimate, Optimizer_soln_status> MaxHS_Iface::Scip::getSolution(vector<Lit>& solution,
                                                         bool optimal) {
   // Return incumbent in solution and lower bound on objective value
   // as function value If passed bool "optimal" is true then scip
   // found optimal solution to its current model. Note this function
   // is called only if a solution was found (optimal or feasible).
-  double objval{};
-  int status;
-  objval = SCIPgetPrimalbound(mip);
+  double objval = SCIPgetPrimalbound(mip);
   if (optimal) {
     if (objval > LB) LB = objval;
   } else {
     // set LB to current lower bound. Int weights ==> can round up.
-    double bstobjval{};
-    bstobjval = SCIPgetDualbound(mip);
+    double bstobjval = SCIPgetDualbound(mip);
 
     if (bstobjval > LB) LB = bstobjval;
   }
 
   int nvars = SCIPgetNOrigVars(mip);
-  int nvarssol = SCIPgetNVars(mip);
   vector<double> vals(nvars, 0.0);
 
   SCIP_VAR** vars = SCIPgetOrigVars(mip);
   SCIP_SOL* sol = SCIPgetBestSol(mip);
   SCIP_Bool is_feasible = FALSE;
-  SCIP_RETCODE ret = SCIPcheckSol(mip, sol, FALSE, TRUE, TRUE, TRUE, TRUE, &is_feasible);
+  SCIP_CALL_CHECK(SCIPcheckSol(mip, sol, FALSE, TRUE, TRUE, TRUE, TRUE, &is_feasible));
   if (nvars > 0) {
     for (int i = 0; i < nvars; ++i) {
       vals[i] = SCIPgetSolVal(mip, sol, vars[i]);
     }
   }
 
-  for (size_t iv = 0; iv < vals.size(); ++iv) {
+  for (int iv = 0; iv < static_cast<int>(vals.size()); ++iv) {
     auto ev = in2ex(iv);
     if (ev != var_Undef) {
       auto val = vals[iv];
@@ -1237,18 +1215,17 @@ std::pair<Weight, Optimizer_soln_status> MaxHS_Iface::Scip::getSolution(vector<L
       } else {  // found unset value
         SCIP_CALL_CHECK(SCIPfreeTransform(mip));
         solution.clear();
-        return {-1, Optimizer_soln_status::no_solution};
+        return {InvalidEstimate, Optimizer_soln_status::no_solution};
       }
     } else if (bvars.isBvar(ev))
       solution.push_back(bvars.nonCoreLit(ev));
   }
   SCIP_CALL_CHECK(SCIPfreeTransform(mip));
-  return {LB,
+  return {WeightEstimate(LB),
           (optimal ? Optimizer_soln_status::optimal : Optimizer_soln_status::feasible)};
 }
 
 int MaxHS_Iface::Scip::populate(double timeLimit, double gap) {
-  int status;
   // The allowed timelimit for scip is smaller than for scip
   // timeLimit = (timeLimit < 0) ? 1e+75 : timeLimit;
   timeLimit = (timeLimit < 0) ? 1e+20 : timeLimit;
@@ -1275,6 +1252,7 @@ int MaxHS_Iface::Scip::populate(double timeLimit, double gap) {
 }
 
 void MaxHS_Iface::Scip::getPopulatedSolution(int i, vector<Lit>& solution) {
+  // TODO: SCIP resets number of populated solutions to 10 after transform is called, maybe simply return all solutions immediately?
   int nvars = SCIPgetNVars(mip);
   int nsolns = SCIPgetNSols(mip);
   vector<double> vals(nvars, 0.0);
@@ -1289,7 +1267,7 @@ void MaxHS_Iface::Scip::getPopulatedSolution(int i, vector<Lit>& solution) {
         vals[j] = SCIPgetSolVal(mip, sol, vars[j]);
     }
 
-    for (size_t sftCls = 0; sftCls < bvars.n_bvars(); sftCls++) {
+    for (int sftCls = 0; sftCls < static_cast<int>(bvars.n_bvars()); sftCls++) {
         auto ci = ex2in(bvars.varOfCls(sftCls));
         if (ci == var_Undef) {
             solution.push_back(~bvars.litOfCls(sftCls));

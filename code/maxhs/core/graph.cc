@@ -21,26 +21,26 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  ***********/
 
-#include <stdlib.h>
+#include <cstdlib>
 #include <algorithm>
 #include <iostream>
 
-#include "maxhs/core/graph.h"
-#include "maxhs/utils/io.h"
+#include "../core/graph.h"
+#include "../utils/io.h"
 
 using std::cout;
 using std::vector;
 
-double sq(double x) { return x * x; }
+uint64_t sq(uint64_t x) { return x * x; }
 
 int Graph::newNode(Var v) {
   ++n_vars;
-  int nid = nodes.size();
+  int nid = static_cast<int>(nodes.size());
   nodes.push_back({nid, {v}});
   return nid;
 }
 
-int Graph::varToNid(Var v) {
+int Graph::varToNid(const Var v) {
   if (static_cast<size_t>(v) >= var_to_nid.size())
     var_to_nid.resize(v + 1, NONE);
   if (var_to_nid[v] == NONE) { var_to_nid[v] = newNode(v); }
@@ -49,8 +49,8 @@ int Graph::varToNid(Var v) {
 
 void Graph::addCluster(const vector<Var>& cluster) {
   if (cluster.empty()) return;
-  n_vars += cluster.size();
-  int nid = nodes.size();
+  n_vars += static_cast<int>(cluster.size());
+  int nid = static_cast<int>(nodes.size());
   for (auto v : cluster) {
     if (static_cast<size_t>(v) >= var_to_nid.size())
       var_to_nid.resize(v + 1, NONE);
@@ -60,7 +60,7 @@ void Graph::addCluster(const vector<Var>& cluster) {
   nodes.back().n_edges = params.abstract_min_cores;
 }
 
-void Graph::addEdge(Var v1, Var v2, Weight w) {
+void Graph::addEdge(Var v1, Var v2, uint64_t w) {
   auto nid1 = varToNid(v1);
   auto nid2 = varToNid(v2);
   insertEdge(nid1, nid2, w);
@@ -68,7 +68,7 @@ void Graph::addEdge(Var v1, Var v2, Weight w) {
   if (nid1 != nid2) new_cross_node_edges = true;
 }
 
-void Graph::insertEdge(int nid1, int nid2, Weight w) {
+void Graph::insertEdge(int nid1, int nid2, uint64_t w) {
   graph_total_edge_wt_times2 += w;
   auto& node = nodes[nid1];
   node.total_edge_wt += w;
@@ -106,16 +106,16 @@ void Graph::combine_nodes(const vector<vector<Var>>& vars_to_comb) {
   if (nodes_to_rebuild) rebuild_nodes();
 }
 
-double Graph::extractCommunities(vector<vector<Var>>& communities) {
+long double Graph::extractCommunities(vector<vector<Var>>& communities) {
   vector<int> nodesToProcess;
-  double      modularity_increase{0};
+  long double      modularity_increase{0};
   communities.clear();
   components.clear();
   if (new_cross_node_edges) {
     log(2, "c Abstraction: extractCommunities #nodes =", nodes.size(), '\n');
     // 1. Assign each node to its own component
     for (auto& n : nodes) {
-      n.cid = components.size();
+      n.cid = static_cast<int>(components.size());
       components.push_back({n.internal_edge_wt,
                             n.total_edge_wt,
                             {n.nid},
@@ -150,8 +150,8 @@ double Graph::extractCommunities(vector<vector<Var>>& communities) {
   return modularity_increase;
 }
 
-double Graph::louvain_find_components(int nid, vector<int>& nodesToProcess) {
-  vector<Weight> comp_wts(components.size(), 0.0);
+long double Graph::louvain_find_components(int nid, vector<int>& nodesToProcess) {
+  vector<uint64_t> comp_wts(components.size(), 0.0);
   // cout << "louvain processing " << nid << "\n";
   auto& nd = nodes[nid];
   for (auto& e : nd.edges) {
@@ -163,19 +163,26 @@ double Graph::louvain_find_components(int nid, vector<int>& nodesToProcess) {
   }
   comp_wts[nd.cid] += nd.internal_edge_wt / 2;
 
-  double best_mod_delta{0.0};
+  long double best_mod_delta = 0;
   auto   m{graph_total_edge_wt_times2};
   int    best_cid{nd.cid};
 
   for (int cid = 0; static_cast<size_t>(cid) != components.size(); ++cid) {
-    if (comp_wts[cid] == 0.0 || cid == nd.cid) continue;
+    if (comp_wts[cid] == 0 || cid == nd.cid) continue;
+
+    auto a = static_cast<long double>(comp_wts[cid]);
+    auto b = static_cast<long double>(comp_wts[nd.cid]);
+    auto c = static_cast<long double>(m);
+    auto d = static_cast<long double>(components[nd.cid].total_edge_wt);
+    auto e = static_cast<long double>(components[cid].total_edge_wt );
+    auto f = static_cast<long double>(nd.total_edge_wt);
+
     double mod_delta =
-        m ? 2 * ((comp_wts[cid] - comp_wts[nd.cid]) / m +
-                 nd.total_edge_wt *
-                     (components[nd.cid].total_edge_wt -
-                      components[cid].total_edge_wt - nd.total_edge_wt) /
-                     sq(m))
+        m ? 2 * ((a - b) / c +
+                 f * (d - e - f) /
+                     (c * c))
           : 0;
+
     if (mod_delta > best_mod_delta) {
       best_mod_delta = mod_delta;
       best_cid       = cid;
@@ -199,7 +206,7 @@ double Graph::louvain_find_components(int nid, vector<int>& nodesToProcess) {
   return best_mod_delta;
 }
 
-void Graph::move_node(Node& nd, int to_cid, const vector<Weight>& comp_wts) {
+void Graph::move_node(Node& nd, int to_cid, const vector<uint64_t>& comp_wts) {
   auto& cur_comp{components[nd.cid]};
   cur_comp.total_edge_wt -= nd.total_edge_wt;
   cur_comp.internal_edge_wt -= 2 * comp_wts[nd.cid];
@@ -207,7 +214,7 @@ void Graph::move_node(Node& nd, int to_cid, const vector<Weight>& comp_wts) {
   auto  it = std::lower_bound(nid_list.begin(), nid_list.end(), nd.nid);
   assert(it != nid_list.end());
   nid_list.erase(it);
-  cur_comp.n_vars -= nd.cnf_vars.size();
+  cur_comp.n_vars -= static_cast<int>(nd.cnf_vars.size());
 
   auto& new_comp{components[to_cid]};
   new_comp.total_edge_wt += nd.total_edge_wt;
@@ -215,7 +222,7 @@ void Graph::move_node(Node& nd, int to_cid, const vector<Weight>& comp_wts) {
   auto& new_nid_list{new_comp.nids};
   it = std::lower_bound(new_nid_list.begin(), new_nid_list.end(), nd.nid);
   new_nid_list.insert(it, nd.nid);
-  new_comp.n_vars += nd.cnf_vars.size();
+  new_comp.n_vars += static_cast<int>(nd.cnf_vars.size());
   nd.cid = to_cid;
 }
 

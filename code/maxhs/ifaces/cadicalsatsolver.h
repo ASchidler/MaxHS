@@ -30,13 +30,15 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <utility>
 
-#include "cadical/src/cadical.hpp"
-#include "maxhs/ifaces/satsolver.h"
+#include "../ifaces/satsolver.h"
+#include "../cadical/src/cadical.hpp"
+#include "../cadical/src/tracer.hpp"
+#include "../maxhs/ifaces/satsolver.h"
 
 #ifdef GLUCOSE
-#include "glucose/core/SolverTypes.h"
+#include "../glucose/core/SolverTypes.h"
 #else
-#include "minisat/core/SolverTypes.h"
+#include "../minisat/core/SolverTypes.h"
 #endif
 #ifdef GLUCOSE
 namespace Minisat = Glucose;
@@ -50,101 +52,127 @@ using Minisat::vec;
 namespace MaxHS_Iface {
 
 // Minisat Solver
-class cadicalSolver : public SatSolver, protected CaDiCaL::Solver {
+class cadicalSolver : public SatSolver, protected CaDiCaL::Solver, protected CaDiCaL::Tracer, protected CaDiCaL::FixedAssignmentListener {
  public:
-  cadicalSolver() = default;
-  ~cadicalSolver() = default;
+  cadicalSolver() {
+    set ("factor", false);
+    set ("verbose", 3);
+    set("ilb", 0);
+    set("ilbassumptions", 0);
+    set("luckyassumptions", 0);
+    connect_proof_tracer (this, false);
+    connect_fixed_listener (this);
+  }
+  ~cadicalSolver() override {
+    disconnect_proof_tracer (this);
+    disconnect_fixed_listener ();
+  }
 
   // TESTER FUNCTION
-  const char* input_dimacs(const char* path, int& vars, int strict) {
+  const char* input_dimacs(const char* path, int& vars, int strict) override {
     return read_dimacs(path, vars, strict);
   }
-  bool theory_is_unsat() const { return status() == 20; }
-  bool in_conflict(Lit l);
-  lbool simplify(int rounds);
-  lbool no_elim_simplify();
+  [[nodiscard]] bool theory_is_unsat() const override { return status() == 20; }
+  bool in_conflict(Lit l) override;
+  lbool simplify(int rounds) override;
+  lbool no_elim_simplify() override;
   // return false if assumps are inconsistent (i.e., cause a conflict)
-  bool findImplications(const vector<Lit>& assumps, vector<Lit>& unitImps);
+  bool findImplications(const vector<Lit>& assumps, vector<Lit>& unitImps) override;
   // backtrack the solver to level 0 and run unit prop (useful to obtain
-  // effects of propagation effects added unit clauses)
-  bool unit_propagate();
-  void addClause(const vector<Lit>& lts);
-  void setPolarity(lbool pol, Var v);
-  lbool modelValue(Lit p) const;
-  lbool modelValue(Var x) const;
+  // Effects of propagation effects added unit clauses)
+  bool unit_propagate() override;
+  void addClause(const vector<Lit>& lts) override;
+  void setPolarity(lbool pol, Var v) override;
+  [[nodiscard]] lbool modelValue(Lit p) const override;
+  [[nodiscard]] lbool modelValue(Var x) const override;
   // if you want to force an update of which literals are fixed
   // most routines call this automatically.
-  void updateFixed();
+  void  updateFixed() override;
 
-  lbool fixedValue(const Var x) const;
-  lbool fixedValue(const Lit x) const;
-  vector<Lit> getForced(int);
+  [[nodiscard]] lbool fixedValue(Var x) const override;
+  [[nodiscard]] lbool fixedValue(Lit x) const override;
+  vector<Lit> getForced(int) override;
 
   // solver equalities
-  Lit eqLit(Lit x);
+  Lit eqLit(Lit x) override;
 
-  int64_t getNPropagations() const { return n_propagations(); }
-  int64_t getNDecisions() const { return n_decisions(); }
-  int64_t getNConflicts() const { return n_conflicts(); }
-  int64_t getNEliminated() const { return n_eliminated(); }
-  int64_t getNSubstituted() const { return n_substituted(); }
-  int64_t getNFixed() const { return fixed_lits.size(); }
-  int64_t getNRedundant() const { return redundant(); }
-  int64_t getNIrredundant() const { return irredundant(); }
+  [[nodiscard]] int64_t getNPropagations() const override { return get_statistic_value ("propagations"); }
+  [[nodiscard]] int64_t getNDecisions() const override { return get_statistic_value ("decisions"); }
+  [[nodiscard]] int64_t getNConflicts() const override { return get_statistic_value ("conflicts"); }
+  [[nodiscard]] int64_t getNEliminated() const override { return get_statistic_value ("eliminated"); }
+  [[nodiscard]] int64_t getNSubstituted() const override { return get_statistic_value ("substituted"); }
+  [[nodiscard]] int64_t get_internal_fixed () const { return get_statistic_value ("fixed"); }
+  [[nodiscard]] int64_t getNFixed() const override { return static_cast<int64_t>(fixed_lits.size()); }
+  [[nodiscard]] int64_t getNRedundant() const override { return get_statistic_value ("redundant"); }
+  [[nodiscard]] int64_t getNIrredundant() const override { return get_statistic_value ("irredundant"); }
 
   // preprocessing freeze and or melt both polarities.
-  void freezeLit(Lit l) {
+  void freezeLit(Lit l) override {
     freeze(lit2cadi(l));
     freeze(lit2cadi(~l));
   }
-  void thawLit(Lit l) {
+  void thawLit(Lit l) override {
     melt(lit2cadi(l));
     melt(lit2cadi(~l));
   }
 
   // get clauses of sat solver
-  size_t getNclauses() const { return n_clauses(); }
-  bool get_ith_clause(vector<Lit>& cls, size_t i) const;
-  bool reduce_clause_by_eqs_and_fixed_values(std::vector<Lit>&);
-  std::pair<MaxHS::Packed_vecs<Lit>, std::vector<Lit>> get_all_clauses();
+  [[nodiscard]] size_t getNclauses() const override { return get_statistic_value ("clauses"); }
+  bool reduce_clause_by_eqs_and_fixed_values(std::vector<Lit>&) override;
+  std::pair<MaxHS::Packed_vecs<Lit>, std::vector<Lit>> get_all_clauses() override;
 
-  bool traverse_solver_clauses(FnOnClause&) const;
-  bool traverse_extension_clauses(FnOnClause&) const;
+  bool traverse_solver_clauses(FnOnClause&) const override;
+  bool traverse_extension_clauses(FnOnClause&) const override;
 
   // output
-  void print_options() { CaDiCaL::Solver::options(); }
-  void print_resource_usage() { CaDiCaL::Solver::resources(); }
-  void print_statistics() { CaDiCaL::Solver::statistics(); }
-  bool set_option(const char* name, int val) {
+  void print_options() override { CaDiCaL::Solver::options(); }
+  void print_resource_usage() override { CaDiCaL::Solver::resources(); }
+  void print_statistics() override { CaDiCaL::Solver::statistics(); }
+  bool set_option(const char* name, int val) override {
     return CaDiCaL::Solver::set(name, val);
   }
-  int get_option(const char* name) { return CaDiCaL::Solver::get(name); }
+  int get_option(const char* name) override { return CaDiCaL::Solver::get(name); }
 
-  static int lit2cadi(const Lit);
-  static Lit cadi2lit(const int);
-  static int var2cadi(const Var);
-  static Var cadi2var(const int);
+  [[nodiscard]] int lit2cadi(Lit) const;
+  [[nodiscard]] Lit cadi2lit(int) const;
+  [[nodiscard]] int var2cadi(Var) const;
+  [[nodiscard]] Var cadi2var(int) const;
 
+ protected:
+  void notify_fixed_assignment (int lit) override {
+    fixed_lits.push_back (cadi2lit (lit));
+  }
+
+  
+  void notify_equivalence (int litA, int litB) override;
+  
  private:
   friend class CaDiCaL::WitnessIterator;
   friend class Units_in_witnesses;
 
   lbool solve_(const vector<Lit>& assumps, vector<Lit>& conflict,
-               int64_t confBudget, int64_t propagationBudget);
+               int64_t confBudget, int64_t propagationBudget) override;
   lbool solve_(const vector<Lit>& assumps, vector<Lit>& conflict,
-               double timeLimit);
+               double timeLimit) override;
   vector<int8_t> v_in_s{};
-  bool lit_in_solver(Lit l) const { return var_in_solver(var(l)); }
-  bool var_in_solver(Var v) const {
+  [[nodiscard]] bool lit_in_solver(Lit l) const { return var_in_solver(var(l)); }
+  [[nodiscard]] bool var_in_solver(Var v) const {
     return (static_cast<size_t>(v) < v_in_s.size() && v_in_s[v]);
   }
-  void mark_var_in_solver(const Var v);
+  void mark_var_in_solver(Var v);
   void mark_lit_in_solver(Lit l) { mark_var_in_solver(var(l)); }
   size_t n_ifixed{};
   vector<lbool> var_fixed_vals{};
-  vector<Lit> fixed_lits{};
+  vector<Lit> fixed_lits{}, notified_units {};
+  vector<int> eq_map{0,1,2};
+  vector<int> var_mapping{};
 
-  bool process_ex_clause(const std::vector<Lit>&);
+  int max_declared_var = 0;
+
+  int get_and_declare_new_fresh_var ();
+
+  void ensure_eq_map_large_enough (int lit);
+  int eqLit (int);
 };
 
 }  // namespace MaxHS_Iface
