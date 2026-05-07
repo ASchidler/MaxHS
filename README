@@ -49,7 +49,7 @@ make -j
 
 6) Run
 ---------
-The executable is built in MaxHS/build/release/bin/ if you change to that
+The executable is built in the created
 directory you should be able to execute
 
 ./maxhs -no-printSoln <maxsat instance file>
