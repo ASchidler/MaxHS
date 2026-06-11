@@ -107,7 +107,7 @@ bool Wcnf::inputDimacs(const std::string& input_name,
 
   if (params.use_maxpre &&
       (file_hards.total_size() + file_softs.total_size() <=
-       256 * 1024 * 1024))
+       256 * 1024 * 1024) && file_hards.size() > 10000)
     try_maxpre();
   if (!using_maxpre) use_orig_instance();
 
@@ -390,8 +390,8 @@ void Wcnf::try_maxpre() {
   log(1, "c MAXPRE returns ", ns,
       " soft clauses. Original #soft = ", file_softs.size(), " and ", nh,
       " hard clauses. Original #hards = ", file_hards.size(), '\n');
-  // if (ns < file_softs.size() * .95) {
-  if (true) {
+
+  if (static_cast<double>(ns) < static_cast<double>(file_softs.size()) * .95) {
     log(1, "c using MAXPRE transformed formula\n");
     using_maxpre = true;
     vector<Lit> cls;
